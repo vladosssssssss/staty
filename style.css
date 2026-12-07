@@ -409,3 +409,12 @@ input:focus, select:focus, textarea:focus { border-color: var(--gold); }
 .figure-card--owed .fc-item:not(.fc-item--total) .fc-item__big { color: var(--green); font-size: 17px; }
 @media (max-width: 1250px) { .ledger__figures { grid-template-columns: 1fr 1fr; } .figure-card--mine, .figure-card--wait { grid-column: span 2; } }
 @media (max-width: 700px) { .ledger__figures { grid-template-columns: 1fr; } .figure-card--mine, .figure-card--wait { grid-column: auto; } }
+
+
+/* v54: поле дати — власний вигляд, біла іконка календаря */
+input[type="date"] { color-scheme: dark; position: relative; min-height: 44px; cursor: pointer; font-variant-numeric: tabular-nums; }
+input[type="date"]:focus { border-color: var(--gold); }
+input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(1) brightness(2); opacity: 1; cursor: pointer; padding: 4px; margin-left: 6px; }
+input[type="date"]::-webkit-calendar-picker-indicator:hover { opacity: .75; }
+input[type="date"]::-webkit-datetime-edit { padding: 0; }
+input[type="date"]::-webkit-datetime-edit-fields-wrapper { color: var(--text); }

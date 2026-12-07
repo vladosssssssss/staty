@@ -2,7 +2,7 @@ import * as db from './db.js';
 import {
   CONTRACT, toNum, round2, monthKey, shiftMonth, todayStr, parseDateStr, isValidDateStr,
   computeStatusByPaidAmount, normalizeLead, normalizePayment, normalizePayout, normalizeSetting,
-  createCalc, calcConversion, statusClass, baseCommissionPct, usesNewRules, NEW_RULES_FROM,
+  createCalc, calcConversion, statusClass, baseCommissionPct, usesNewRules, NEW_RULES_FROM, TAX_RATE,
   USD_DIRECTIONS, DEFAULT_USD_PER_EUR, isUsdLead
 } from './calc.js';
 
@@ -210,6 +210,12 @@ function pctLabel(lead) {
   return `${String(v).replace('.', ',')}%`;
 }
 
+// Ефективний % за новими умовами для напряму/тарифу (базовий мінус 5 % податку), напр. 8 → 7,6
+function effPct(direction, tariff) {
+  const v = Math.round(baseCommissionPct(direction, tariff) * (1 - TAX_RATE) * 100) / 100;
+  return String(v).replace('.', ',');
+}
+
 function dealRowHtml(lead, monthToPass) {
   const c = calc();
   const R = rate();
@@ -306,7 +312,7 @@ function renderSettings() {
     <thead><tr><th>Тариф</th><th>Ціна 1</th><th>Ціна 2</th><th>Ціна 3</th><th>Комісія</th><th></th></tr></thead><tbody>${getTariffs(dir).map(s => `
     <tr data-direction="${esc(dir)}" data-tariff="${esc(s.tariff)}"><td class="cell-strong" style="text-align:left;">${esc(s.tariff)}</td>
     <td data-label="Ціна 1"><input type="number" min="0" step="0.01" class="s-price1" value="${esc(s.price1)}"></td><td data-label="Ціна 2"><input type="number" min="0" step="0.01" class="s-price2" value="${esc(s.price2)}"></td>
-    <td data-label="Ціна 3"><input type="number" min="0" step="0.01" class="s-price3" value="${esc(s.price3)}"></td><td data-label="Комісія"><span class="pct-field"><input type="number" min="0" max="100" step="0.1" class="s-percent" value="${esc(s.percent)}"> %</span></td>
+    <td data-label="Ціна 3"><input type="number" min="0" step="0.01" class="s-price3" value="${esc(s.price3)}"></td><td data-label="Комісія"><span class="pct-field"><b>${effPct(dir, s.tariff)}%</b> <small style="color:var(--text-muted)">(${baseCommissionPct(dir, s.tariff)}% − 5% податок)</small></span><input type="hidden" class="s-percent" value="${esc(s.percent)}"></td>
     <td><div style="display:flex;gap:6px;justify-content:center;"><button class="btn btn--tiny btn--primary save-settings-row">Зберегти</button></div></td></tr>`).join('')}</tbody></table></div>`).join('');
 }
 
@@ -324,7 +330,7 @@ function populateTariffSelector(direction, keepTariff) {
   const tSel = $('fTariff');
   const prev = keepTariff || tSel.value;
   const list = getTariffs(direction);
-  tSel.innerHTML = list.map(t => `<option value="${esc(t.tariff)}">${esc(t.tariff)} · ${esc(t.percent)}%</option>`).join('');
+  tSel.innerHTML = list.map(t => `<option value="${esc(t.tariff)}">${esc(t.tariff)} · ${effPct(direction, t.tariff)}%</option>`).join('');
   if (list.some(t => t.tariff === prev)) tSel.value = prev;
   populatePriceOptions(direction, tSel.value);
 }
@@ -333,11 +339,14 @@ function populatePriceOptions(direction, tariff) {
   const wrap = $('fPriceOptions');
   const s = getSetting(direction, tariff);
   if (!s) { wrap.innerHTML = ''; return; }
-  const opts = [
-    { label: 'Без знижки', value: s.price1 },
-    { label: 'Знижка 1', value: s.price2 },
-    { label: 'Знижка 2 / діагностика', value: s.price3 }
-  ];
+  // Агенція — одна ціна без знижок; решта напрямів — три варіанти
+  const opts = direction === 'Агенція'
+    ? [{ label: 'Ціна', value: s.price1 }]
+    : [
+        { label: 'Без знижки', value: s.price1 },
+        { label: 'Знижка 1', value: s.price2 },
+        { label: 'Знижка 2 / діагностика', value: s.price3 }
+      ];
   wrap.innerHTML = opts.map((o, i) => `<label class="price-opt"><input type="radio" name="fPriceOpt" value="${esc(o.value)}" ${i === 0 ? 'checked' : ''}><span class="price-opt__label">${o.label}</span><span class="price-opt__dash">—</span><span class="price-opt__value mono">${fmtDir(direction, o.value)}</span></label>`).join('');
 }
 
