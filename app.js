@@ -471,6 +471,7 @@ function openLeadDetail(id) {
   if (!lead) return;
   state.activeLeadId = id;
   $('ldClientName').value = lead.clientName || '';
+  $('ldDate').value = String(lead.createdDate || '').substring(0, 10);
   $('ldNickname').value = lead.nickname || '';
   $('ldPrice').value = lead.price;
   $('ldPriceLabel').textContent = isUsdLead(lead) ? 'Ціна тарифу, $' : 'Ціна тарифу, €';
@@ -553,6 +554,11 @@ $('btnSaveLeadEdit').addEventListener('click', async e => {
     clientName, nickname: $('ldNickname').value.trim(), price: newPrice, commissionPercent: pct,
     status: finalStatus, comment: $('ldComment').value.trim(), cancelled: $('ldCancelled').checked
   };
+  const newDate = $('ldDate').value;
+  if (isValidDateStr(newDate) && newDate !== String(lead.createdDate || '').substring(0, 10)) {
+    fields.createdDate = newDate;
+    fields.month = newDate.substring(0, 7);
+  }
   await guarded(btn, 'Збереження...', () => db.saveLead({ id, fields, payment }), 'Зміни збережено');
 });
 
