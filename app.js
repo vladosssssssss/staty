@@ -1,10 +1,10 @@
-import * as db from './db.js';
+import * as db from './db.js?v=56';
 import {
   CONTRACT, PAY_METHODS, toNum, round2, monthKey, shiftMonth, todayStr, parseDateStr, isValidDateStr,
   computeStatusByPaidAmount, normalizeLead, normalizePayment, normalizePayout, normalizeSetting,
   createCalc, calcConversion, statusClass, baseCommissionPct, usesNewRules, NEW_RULES_FROM, TAX_RATE,
   USD_DIRECTIONS, DEFAULT_USD_PER_EUR, isUsdLead
-} from './calc.js';
+} from './calc.js?v=56';
 
 const CFG = window.APP_CONFIG;
 const OWNER = String(CFG.OWNER_EMAIL || '').toLowerCase();
