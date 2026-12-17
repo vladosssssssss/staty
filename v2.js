@@ -55,19 +55,18 @@ function paint() {
   const c = calc(), R = rate(), m = S.month;
   $('mLabel').textContent = monthTitle(m);
   $('rateBtn').textContent = 'Курс ' + nf(R, 3);
+  const rows = c.monthRows(m);
   const earnEUR = S.leads.reduce((s, l) => s + c.leadCommissionFact(l, m), 0);
-  const allEUR = S.leads.reduce((s, l) => s + c.leadCommissionFact(l), 0);
-  const potEUR = S.leads.reduce((s, l) => s + c.leadCommissionPotential(l), 0);
-  const gotUAH = S.payouts.reduce((s, p) => s + toNum(p.amountUAH), 0);
-  const bal = allEUR * R - gotUAH;
+  const potEUR = rows.thisMonth.reduce((s, l) => s + c.leadCommissionPotential(l), 0);
+  const gotUAH = S.payouts.filter(p => String(p.date).startsWith(m)).reduce((s, p) => s + toNum(p.amountUAH), 0);
+  const left = earnEUR * R - gotUAH;
   $('tEarn').textContent = uah(earnEUR * R);
-  $('tEarnSub').textContent = nf(earnEUR, 2) + ' € · лише платежі цього місяця';
+  $('tEarnSub').textContent = nf(earnEUR, 2) + ' € · платежі цього місяця';
   $('tPot').textContent = uah(potEUR * R);
-  $('tBal').textContent = uah(bal);
-  $('tBal').classList.toggle('bad', bal < -0.5);
-  $('tBalSub').textContent = 'зароблено всього ' + uah(allEUR * R) + ' · отримано ' + uah(gotUAH);
-
-  const rows = c.monthRows(m); let list = [...rows.thisMonth, ...rows.extra];
+  $('tGot').textContent = uah(gotUAH);
+  $('tGotSub').textContent = (left >= 0 ? 'ще не отримано: ' : 'отримано більше на ') + uah(Math.abs(left)) + ' (лише цей місяць)';
+  $('tGotSub').classList.toggle('bad', left < -0.5);
+  let list = [...rows.thisMonth, ...rows.extra];
   const q = S.q.trim().toLowerCase().replace(/^[@#]/, '');
   if (q) list = S.leads.filter(l => (l.clientName + ' ' + l.nickname + ' ' + l.number).toLowerCase().includes(q)).sort((a, b) => String(b.createdDate).localeCompare(String(a.createdDate)));
   $('list').innerHTML = list.length ? list.map(l => {
@@ -275,11 +274,11 @@ async function saveNewLead() {
 }
 
 function payoutModal() {
-  const hist = [...S.payouts].sort((a, b) => String(b.date).localeCompare(String(a.date)));
-  openModal(`<h3>Отримано від команди</h3>
-    <div class="g3"><div><label class="f">Сума, ₴</label><input class="in mono" id="oAmt" type="number" step="0.01"></div><div><label class="f">Дата</label><input class="in" id="oDate" type="date" value="${todayStr()}"></div><div><label class="f">Коментар</label><input class="in" id="oCom" placeholder="за що"></div></div>
+  const hist = S.payouts.filter(p => String(p.date).startsWith(S.month)).sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  openModal(`<h3>Отримано від команди · ${esc(monthTitle(S.month))}</h3>
+    <div class="g3"><div><label class="f">Сума, ₴</label><input class="in mono" id="oAmt" type="number" step="0.01"></div><div><label class="f">Дата</label><input class="in" id="oDate" type="date" value="${todayStr().startsWith(S.month) ? todayStr() : S.month + '-01'}"></div><div><label class="f">Коментар</label><input class="in" id="oCom" placeholder="за що"></div></div>
     <button class="btn pri" data-act="savepayout">Записати</button>
-    <div class="sec" style="margin-top:4px"><h4>Історія</h4>${hist.map(p => `<div class="pay" style="grid-template-columns:90px 1fr auto"><span class="muted mono">${esc(p.date)}</span><span><b class="mono">${uah(p.amountUAH)}</b> <span class="muted">${esc(p.comment)}</span></span><button class="btn sm danger" data-act="delpayout" data-pid="${esc(p.id)}">✕</button></div>`).join('') || '<div class="muted">Поки порожньо</div>'}</div>
+    <div class="sec" style="margin-top:4px"><h4>За цей місяць</h4>${hist.map(p => `<div class="pay" style="grid-template-columns:90px 1fr auto"><span class="muted mono">${esc(p.date)}</span><span><b class="mono">${uah(p.amountUAH)}</b> <span class="muted">${esc(p.comment)}</span></span><button class="btn sm danger" data-act="delpayout" data-pid="${esc(p.id)}">✕</button></div>`).join('') || '<div class="muted">Поки порожньо</div>'}</div>
     <button class="btn" data-act="closemodal">Закрити</button>`);
 }
 $('btnPayout').addEventListener('click', payoutModal); $('btnPayoutList').addEventListener('click', payoutModal);
