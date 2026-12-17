@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Моя стата — нова</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="v2.css?v=1">
+</head>
+<body>
+<div id="loginBox" class="login" hidden>
+  <div class="logo"><i></i>stat<span>.v2</span></div>
+  <input class="in" id="lEmail" type="email" placeholder="Пошта" autocomplete="username">
+  <input class="in" id="lPass" type="password" placeholder="Пароль" autocomplete="current-password">
+  <div class="err" id="lErr" hidden></div>
+  <button class="btn pri" id="lGo">Увійти</button>
+</div>
+
+<div id="app" hidden>
+  <header class="top">
+    <div class="logo"><i></i>stat<span>.v2</span></div>
+    <div class="grow"></div>
+    <div class="monthnav"><button id="mPrev">‹</button><b id="mLabel"></b><button id="mNext">›</button></div>
+    <button class="chip-btn" id="rateBtn" title="Курс ₴ за 1 €"></button>
+    <a class="chip-btn" href="index.html" id="oldLink" style="text-decoration:none">Стара версія →</a>
+    <button class="chip-btn" id="logout">Вийти</button>
+  </header>
+  <main class="wrap">
+    <section class="hero">
+      <div class="tile main"><div class="lbl">Зароблено за місяць</div><div class="big" id="tEarn">0 ₴</div><div class="sub" id="tEarnSub"></div></div>
+      <div class="tile"><div class="lbl">Ще очікую від клієнтів</div><div class="big" id="tPot">0 ₴</div><div class="sub">комісія із залишків усіх клієнтів</div></div>
+      <div class="tile"><div class="lbl">До отримання від команди</div><div class="big" id="tBal">0 ₴</div><div class="sub" id="tBalSub"></div>
+        <div class="act"><button class="btn sm pri" id="btnPayout">+ Отримав гроші</button> <button class="btn sm" id="btnPayoutList">Історія</button></div></div>
+    </section>
+
+    <div class="bar"><h2>Клієнти</h2><input class="search" id="q" placeholder="Пошук: імʼя, нік, номер"><div class="grow"></div><button class="btn pri" id="btnNew">+ Новий клієнт</button></div>
+    <div class="head-row"><div>Клієнт</div><div>Тариф</div><div>Оплачено</div><div class="right">За місяць</div><div class="right">Статус</div></div>
+    <div class="list" id="list"></div>
+  </main>
+</div>
+
+<div id="shade" class="shade" hidden></div>
+<aside id="drawer" class="drawer" hidden></aside>
+<div id="modal" class="modal" hidden></div>
+<div id="toast" class="toast"></div>
+
+<script src="config.js"></script>
+<script type="module" src="v2.js?v=1"></script>
+</body>
+</html>

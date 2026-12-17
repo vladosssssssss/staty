@@ -1,17 +1,16 @@
-import * as db from './db.js?v=56';
+import * as db from './db.js?v=57';
 import {
   CONTRACT, PAY_METHODS, toNum, round2, monthKey, shiftMonth, todayStr, parseDateStr, isValidDateStr,
   computeStatusByPaidAmount, normalizeLead, normalizePayment, normalizePayout, normalizeSetting,
   createCalc, calcConversion, statusClass, baseCommissionPct, usesNewRules, NEW_RULES_FROM, TAX_RATE,
   USD_DIRECTIONS, DEFAULT_USD_PER_EUR, isUsdLead
-} from './calc.js?v=56';
+} from './calc.js?v=57';
 
 const CFG = window.APP_CONFIG;
 const OWNER = String(CFG.OWNER_EMAIL || '').toLowerCase();
 const $ = id => document.getElementById(id);
 
-let VER = 'new';
-try { VER = localStorage.getItem('staty.ver') === 'old' ? 'old' : 'new'; } catch (e) { /* без localStorage — нова версія */ }
+const VER = 'old'; // цей інтерфейс — архів зі старими даними; новий інтерфейс — v2.html
 db.setVersion(VER);
 
 const state = {
@@ -906,11 +905,10 @@ document.querySelectorAll('#verSwitch [data-ver]').forEach(b => {
   b.classList.toggle('active', b.dataset.ver === VER);
   b.addEventListener('click', () => {
     if (b.dataset.ver === VER) return;
-    try { localStorage.setItem('staty.ver', b.dataset.ver); } catch (e) { /* ігноруємо */ }
-    location.reload();
+    location.href = 'v2.html';
   });
 });
-$('verHint').textContent = VER === 'new' ? 'нова версія (з нуля)' : 'стара версія (архів)';
+$('verHint').textContent = VER === 'new' ? 'нова версія' : 'стара версія (архів)';
 
 $('loginEmail').value = CFG.OWNER_EMAIL || '';
 $('loginForm').addEventListener('submit', async e => {
