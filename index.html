@@ -34,7 +34,7 @@
         <span class="brand__mark">₴€</span>
         <div class="brand__text">
           <h1>Моя стата</h1>
-          <span>продажі та комісія</span>
+          <span id="verHint">продажі та комісія</span>
         </div>
       </div>
       <nav class="tabs" id="tabs">
@@ -42,6 +42,9 @@
         <button class="tab" data-tab="payouts">Виплати ЗП</button>
         <button class="tab" data-tab="settings">Тарифи та ціни</button>
       </nav>
+      <div class="ver-switch" id="verSwitch" title="Версія даних">
+        <button data-ver="old">Стара</button><button data-ver="new">Нова</button>
+      </div>
       <div class="userbox">
         <span class="sync-dot" id="syncDot" title="З'єднання"></span>
         <span class="userbox__email" id="userEmail"></span>
@@ -293,6 +296,15 @@
       <div class="form-row form-row--split">
         <div><label id="pAmountLabel">Сума, €</label><input type="number" id="pAmount" placeholder="0" min="0" step="0.01"></div>
         <div><label>Дата</label><input type="date" id="pDate"></div>
+      </div>
+      <div class="form-row form-row--split">
+        <div><label>Спосіб оплати</label>
+          <select id="pMethod">
+            <option value="fop">ФОП напряму (збір 0%)</option>
+            <option value="wfp">Wayforpay (збір 2%)</option>
+            <option value="installment">Розстрочка (збір 17%)</option>
+          </select></div>
+        <div><label>Збір, %</label><input type="number" id="pFee" value="0" min="0" max="100" step="0.1"></div>
       </div>
       <div class="form-row">
         <label>Коментар</label>

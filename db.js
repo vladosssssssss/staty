@@ -17,6 +17,15 @@ const clean = obj => {
 };
 const stamp = obj => ({ ...clean(obj), updatedAt: serverTimestamp() });
 
+// Дві версії даних в одній базі: «стара» (документи без ver) і «нова» (ver: 'v2').
+// Правила Firestore не змінюються: нові колекції не потрібні, фільтрація на клієнті.
+let ver = 'old';
+export function setVersion(v) { ver = v === 'new' ? 'new' : 'old'; }
+export function getVersion() { return ver; }
+const stampV = obj => ({ ...stamp(obj), ...(ver === 'new' ? { ver: 'v2' } : {}) });
+const inVersion = d => (ver === 'new') === (d.ver === 'v2');
+const counterId = () => (ver === 'new' ? 'counters_v2' : 'counters');
+
 export function settingId(direction, tariff) {
   return (String(direction) + '__' + String(tariff)).replace(/\//g, '-').replace(/\s+/g, ' ').trim();
 }
@@ -44,11 +53,17 @@ export function subscribe(handlers) {
   const unsubs = [];
   const watch = (name, cb) => {
     unsubs.push(onSnapshot(collection(fs, name), snap => {
-      cb(snap.docs.map(d => {
+      let list = snap.docs.map(d => {
         const data = d.data();
         delete data.updatedAt; delete data.createdAt; delete data.importedAt; // службові Timestamp не потрібні застосунку
         return { id: d.id, ...data };
-      }), { fromCache: snap.metadata.fromCache, pending: snap.metadata.hasPendingWrites });
+      });
+      if (name === 'leads' || name === 'payments' || name === 'payouts') list = list.filter(inVersion);
+      if (name === 'meta') {
+        // лічильник номерів ліда окремий для нової версії; курс (meta/app) спільний
+        list = list.filter(d => d.id !== (ver === 'new' ? 'counters' : 'counters_v2')).map(d => d.id === 'counters_v2' ? { ...d, id: 'counters' } : d);
+      }
+      cb(list, { fromCache: snap.metadata.fromCache, pending: snap.metadata.hasPendingWrites });
     }, err => handlers.error && handlers.error(err, name)));
   };
   watch('leads', handlers.leads);
@@ -62,15 +77,15 @@ export function subscribe(handlers) {
 // ---- Ліди ----
 // Номер ліда виділяється в транзакції (лічильник у meta/counters) — дублікати неможливі.
 export async function addLead({ lead, payment, localMaxNumber }) {
-  const counterRef = doc(fs, 'meta', 'counters');
+  const counterRef = doc(fs, 'meta', counterId());
   let number = 0;
   await runTransaction(fs, async tx => {
     const snap = await tx.get(counterRef);
     const last = snap.exists() ? Number(snap.data().lastLeadNumber) || 0 : 0;
     number = Math.max(last, Number(localMaxNumber) || 0) + 1;
     tx.set(counterRef, { lastLeadNumber: number, updatedAt: serverTimestamp() }, { merge: true });
-    tx.set(doc(fs, 'leads', lead.id), { ...stamp(lead), number, createdAt: serverTimestamp() });
-    if (payment) tx.set(doc(fs, 'payments', payment.id), { ...stamp(payment), createdAt: serverTimestamp() });
+    tx.set(doc(fs, 'leads', lead.id), { ...stampV(lead), number, createdAt: serverTimestamp() });
+    if (payment) tx.set(doc(fs, 'payments', payment.id), { ...stampV(payment), createdAt: serverTimestamp() });
   });
   return { number };
 }
@@ -79,7 +94,7 @@ export async function addLead({ lead, payment, localMaxNumber }) {
 export async function saveLead({ id, fields, payment }) {
   const batch = writeBatch(fs);
   batch.update(doc(fs, 'leads', id), stamp(fields));
-  if (payment) batch.set(doc(fs, 'payments', payment.id), { ...stamp(payment), createdAt: serverTimestamp() });
+  if (payment) batch.set(doc(fs, 'payments', payment.id), { ...stampV(payment), createdAt: serverTimestamp() });
   await batch.commit();
 }
 
@@ -95,7 +110,7 @@ export async function deleteLead(id) {
 export async function savePayment({ payment, isNew, leadId, leadStatus }) {
   const batch = writeBatch(fs);
   const ref = doc(fs, 'payments', payment.id);
-  if (isNew) batch.set(ref, { ...stamp(payment), createdAt: serverTimestamp() });
+  if (isNew) batch.set(ref, { ...stampV(payment), createdAt: serverTimestamp() });
   else batch.update(ref, stamp(payment));
   if (leadStatus) batch.update(doc(fs, 'leads', leadId), { status: leadStatus, updatedAt: serverTimestamp() });
   await batch.commit();
@@ -112,7 +127,7 @@ export async function deletePayment({ id, leadId, leadStatus }) {
 export async function savePayout({ payout, isNew }) {
   const batch = writeBatch(fs);
   const ref = doc(fs, 'payouts', payout.id);
-  if (isNew) batch.set(ref, { ...stamp(payout), createdAt: serverTimestamp() });
+  if (isNew) batch.set(ref, { ...stampV(payout), createdAt: serverTimestamp() });
   else batch.update(ref, stamp(payout));
   await batch.commit();
 }

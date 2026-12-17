@@ -9,6 +9,10 @@ export const BRON_THRESHOLD_EUR = 150;
 export const NEW_RULES_FROM = '2026-11';
 // Податок ФОП 3 групи: комісія рахується від суми оплати мінус 5 %.
 export const TAX_RATE = 0.05;
+// З грудня 2026 договори вносяться вручну (платежами): авто-поділ 50/50 діє лише для лідів до цього місяця.
+export const MANUAL_CONTRACTS_FROM = '2026-12';
+// Способи оплати клієнта: збір береться з суми платежу, комісія менеджера рахується від суми після збору.
+export const PAY_METHODS = { fop: { label: 'ФОП (без збору)', fee: 0 }, wfp: { label: 'Wayforpay (2%)', fee: 2 }, installment: { label: 'Розстрочка (17%)', fee: 17 } };
 // Агенція веде розрахунки з клієнтами в доларах: суми ліда й платежів зберігаються в $ (lead.currency === 'USD'),
 // а всі підсумки CRM рахуються в € за курсом (скільки $ за 1 €).
 export const USD_DIRECTIONS = ['Агенція'];
@@ -87,6 +91,8 @@ export function normalizePayment(p) {
   return {
     ...p,
     amount: toNum(p.amount),
+    method: p.method == null ? '' : String(p.method),
+    feePct: toNum(p.feePct),
     date: p.date == null ? '' : String(p.date).substring(0, 10),
     comment: p.comment == null ? '' : String(p.comment),
     cancelled: p.cancelled === true || String(p.cancelled).toLowerCase() === 'true'
@@ -139,7 +145,11 @@ export function createCalc(data, now = new Date()) {
   const leadById = new Map(leads.map(l => [l.id, l]));
 
   const paymentsOf = id => byLead.get(id) || [];
-  const isContract = l => l.status === CONTRACT;
+  // Авто-договір (50/50 по місяцях) лише до MANUAL_CONTRACTS_FROM; далі договір — звичайні платежі, які вносяться вручну.
+  // У «новій версії» (data.manualContractsAll) договори вносяться вручну для всіх місяців.
+  const manualFrom = data.manualContractsAll ? '' : MANUAL_CONTRACTS_FROM;
+  const isContract = l => l.status === CONTRACT && String(l.month || '') < manualFrom;
+  const netOf = p => toNum(p.amount) * (1 - toNum(p.feePct) / 100);
   // Множник комісії від суми оплати: старі ліди — % ліда; нові — базовий % × (1 − 5 % податку).
   const factor = l => usesNewRules(l)
     ? (1 - TAX_RATE) * baseCommissionPct(l.direction, l.tariff) / 100
@@ -163,6 +173,14 @@ export function createCalc(data, now = new Date()) {
     const valid = paymentsOf(lead.id).filter(p => !p.cancelled);
     if (!targetMonth) return valid.reduce((s, p) => s + toNum(p.amount), 0);
     return valid.filter(p => paymentMonth(p, lead) === targetMonth).reduce((s, p) => s + toNum(p.amount), 0);
+  }
+
+  // Платежі клієнта після збору (Wayforpay/розстрочка) — від цієї суми рахується комісія менеджера.
+  function leadNetPaid(lead, targetMonth) {
+    if (!lead) return 0;
+    const valid = paymentsOf(lead.id).filter(p => !p.cancelled);
+    const list = targetMonth ? valid.filter(p => paymentMonth(p, lead) === targetMonth) : valid;
+    return list.reduce((s, p) => s + netOf(p), 0);
   }
 
   function leadPaidTotal(lead, targetMonth) {
@@ -204,7 +222,7 @@ export function createCalc(data, now = new Date()) {
       if (targetMonth) return (targetMonth === lead.month || targetMonth === m2) ? total / 2 : 0;
       return realMonth < m2 ? total / 2 : total;
     }
-    return leadPaidTotal(lead, targetMonth) * pct;
+    return leadNetPaid(lead, targetMonth) * pct;
   }
 
   function leadCommissionPotential(lead, targetMonth) {
@@ -352,7 +370,7 @@ export function createCalc(data, now = new Date()) {
       const lead = leadById.get(p.leadId);
       if (!lead || isContractActive(lead)) return;
       const pDate = String(p.date || lead.createdDate || '');
-      if (pDate >= fromStr && pDate <= toStr) myFact += toNum(p.amount) * factor(lead);
+      if (pDate >= fromStr && pDate <= toStr) myFact += netOf(p) * factor(lead);
     });
 
     periodLeads.forEach(l => {
@@ -382,7 +400,7 @@ export function createCalc(data, now = new Date()) {
 
   return {
     realMonth, factor, usdPerEur, usdToEur, monthVolume, paymentsOf, actualPaidTotal, actualPaidInMonth, leadPaidTotal, leadRemaining,
-    leadClientPotential, leadCommissionFact, leadCommissionPotential, leadStatusDisplay,
+    leadNetPaid, leadClientPotential, leadCommissionFact, leadCommissionPotential, leadStatusDisplay,
     allLeadsCountForMonth, confirmedInWorkCountForMonth, dashboard, monthRows, searchLeads, periodSummary
   };
 }

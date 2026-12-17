@@ -418,3 +418,9 @@ input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(1) bright
 input[type="date"]::-webkit-calendar-picker-indicator:hover { opacity: .75; }
 input[type="date"]::-webkit-datetime-edit { padding: 0; }
 input[type="date"]::-webkit-datetime-edit-fields-wrapper { color: var(--text); }
+
+/* перемикач версій даних */
+.ver-switch { display: inline-flex; border: 1px solid var(--rule); border-radius: var(--radius-sm); overflow: hidden; margin-left: auto; }
+.ver-switch button { background: transparent; border: none; color: var(--text-muted); padding: 6px 12px; font-size: 12px; cursor: pointer; }
+.ver-switch button.active { background: var(--gold); color: #1a1a1a; font-weight: 700; }
+@media (max-width: 700px) { .ver-switch { margin: 8px 0; } }

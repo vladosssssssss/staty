@@ -1,6 +1,6 @@
 import * as db from './db.js';
 import {
-  CONTRACT, toNum, round2, monthKey, shiftMonth, todayStr, parseDateStr, isValidDateStr,
+  CONTRACT, PAY_METHODS, toNum, round2, monthKey, shiftMonth, todayStr, parseDateStr, isValidDateStr,
   computeStatusByPaidAmount, normalizeLead, normalizePayment, normalizePayout, normalizeSetting,
   createCalc, calcConversion, statusClass, baseCommissionPct, usesNewRules, NEW_RULES_FROM, TAX_RATE,
   USD_DIRECTIONS, DEFAULT_USD_PER_EUR, isUsdLead
@@ -10,7 +10,12 @@ const CFG = window.APP_CONFIG;
 const OWNER = String(CFG.OWNER_EMAIL || '').toLowerCase();
 const $ = id => document.getElementById(id);
 
+let VER = 'new';
+try { VER = localStorage.getItem('staty.ver') === 'old' ? 'old' : 'new'; } catch (e) { /* без localStorage — нова версія */ }
+db.setVersion(VER);
+
 const state = {
+  manualContractsAll: VER === 'new',
   user: null,
   leads: [], payments: [], payouts: [], settings: [], meta: {},
   loaded: { leads: false, payments: false, payouts: false, settings: false, meta: false },
@@ -186,7 +191,7 @@ function renderStatsFigures(dIn) {
     ? '8 % від суми мінус 5 % податку · агенція 10 % · Big Money 12 %'
     : 'Старі умови: відсоток кожного ліда';
   $('mdNewCount').textContent = `· ${d.newClientsCount}`;
-  row('mdNew', d.newPaid, d.newFact, d.newMonth ? 'Договір: обʼєм повністю, зарплата навпіл' : '');
+  row('mdNew', d.newPaid, d.newFact, d.newMonth ? 'Договір (до грудня): обʼєм повністю, зарплата навпіл. З грудня договір вноситься платежами вручну' : '');
   row('mdCarry', d.contractCarryMoney, d.contractCarryFact, 'Обʼєм уже в минулому місяці', true);
   row('mdTopup', d.topupMoney, d.topupFact, 'Обʼєм — у місяці створення', true);
   row('mdTotal', d.clientPaidFact, d.myFact, '');
@@ -521,7 +526,7 @@ function renderLeadPayments(lead) {
   const tbody = $('ldPaymentsBody');
   const list = leadPayments(lead.id).slice().sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
   if (!list.length) { tbody.innerHTML = `<tr><td colspan="5" class="empty-row">Платежів ще немає</td></tr>`; return; }
-  tbody.innerHTML = list.map((p, i) => `<tr class="${p.cancelled ? 'row--cancelled' : ''}" data-id="${esc(p.id)}"><td class="mono muted">${esc(p.date)}</td><td class="mono ${p.cancelled ? 'muted' : 'positive'}">${fmtN(lead, p.amount)}</td><td style="text-align:left;">${esc(p.comment || ('Платіж ' + (i + 1)))}</td><td><span class="badge ${p.cancelled ? 'badge--red' : 'badge--green'}">${p.cancelled ? 'Скасовано' : 'Зараховано'}</span></td><td><div style="display:flex;gap:6px;justify-content:center;"><button class="btn btn--tiny edit-payment">Ред.</button><button class="btn btn--tiny toggle-payment">${p.cancelled ? 'Відновити' : 'Скасувати'}</button><button class="btn btn--tiny btn--danger delete-payment" title="Видалити повністю" style="padding:4px 8px;font-size:14px;line-height:1;">✕</button></div></td></tr>`).join('');
+  tbody.innerHTML = list.map((p, i) => `<tr class="${p.cancelled ? 'row--cancelled' : ''}" data-id="${esc(p.id)}"><td class="mono muted">${esc(p.date)}</td><td class="mono ${p.cancelled ? 'muted' : 'positive'}">${fmtN(lead, p.amount)}</td><td style="text-align:left;">${esc(p.comment || ('Платіж ' + (i + 1)))}${p.method ? ` <span class="muted" style="font-size:10.5px;">· ${esc((PAY_METHODS[p.method] || {}).label || p.method)}${toNum(p.feePct) ? ' −' + toNum(p.feePct) + '%' : ''}</span>` : ''}</td><td><span class="badge ${p.cancelled ? 'badge--red' : 'badge--green'}">${p.cancelled ? 'Скасовано' : 'Зараховано'}</span></td><td><div style="display:flex;gap:6px;justify-content:center;"><button class="btn btn--tiny edit-payment">Ред.</button><button class="btn btn--tiny toggle-payment">${p.cancelled ? 'Відновити' : 'Скасувати'}</button><button class="btn btn--tiny btn--danger delete-payment" title="Видалити повністю" style="padding:4px 8px;font-size:14px;line-height:1;">✕</button></div></td></tr>`).join('');
 }
 
 $('btnSaveLeadEdit').addEventListener('click', async e => {
@@ -597,6 +602,8 @@ $('ldPaymentsBody').addEventListener('click', async e => {
     $('pAmount').value = payment.amount;
     $('pDate').value = payment.date || todayStr();
     $('pComment').value = payment.comment || '';
+    $('pMethod').value = PAY_METHODS[payment.method] ? payment.method : 'fop';
+    $('pFee').value = String(toNum(payment.feePct));
     openModal('modalAddPayment');
     return;
   }
@@ -618,6 +625,8 @@ $('ldPaymentsBody').addEventListener('click', async e => {
   }
 });
 
+$('pMethod').addEventListener('change', () => { $('pFee').value = String((PAY_METHODS[$('pMethod').value] || { fee: 0 }).fee); });
+
 $('btnAddPayment').addEventListener('click', () => {
   const lead = leadById(state.activeLeadId);
   if (!lead) return;
@@ -628,6 +637,7 @@ $('btnAddPayment').addEventListener('click', () => {
   const rem = calc().leadRemaining(lead);
   $('pAmount').value = rem > 0 ? String(round2(isUsdLead(lead) ? rem * usdPerEur() : rem)) : '';
   $('pDate').value = todayStr();
+  $('pMethod').value = 'fop'; $('pFee').value = '0';
   const count = leadPayments(lead.id).length + 1;
   const names = ['Перший', 'Другий', 'Третій', 'Четвертий', 'П’ятий', 'Шостий', 'Сьомий', 'Восьмий', 'Дев’ятий', 'Десятий'];
   $('pComment').value = count === 1 ? 'Перший платіж' : (count <= 10 ? `${names[count - 1]} платіж (доплата)` : `${count}-й платіж (доплата)`);
@@ -639,6 +649,8 @@ $('btnSavePayment').addEventListener('click', async e => {
   const amount = round2(numField('pAmount'));
   const date = isValidDateStr($('pDate').value) ? $('pDate').value : todayStr();
   const comment = $('pComment').value.trim();
+  const method = $('pMethod').value;
+  const feePct = Math.min(100, Math.max(0, round2(numField('pFee'))));
   if (!(amount > 0)) { toast('Вкажи суму більше нуля', true); return; }
   const lead = leadById(state.activeLeadId);
   if (!lead) return;
@@ -653,13 +665,13 @@ $('btnSavePayment').addEventListener('click', async e => {
 
   if (editing) {
     const ok = await guarded(btn, 'Збереження...', () => db.savePayment({
-      payment: { id: editing.id, amount, date, comment }, isNew: false, leadId: lead.id, leadStatus: nextStatus
+      payment: { id: editing.id, amount, date, comment, method, feePct }, isNew: false, leadId: lead.id, leadStatus: nextStatus
     }), 'Платіж оновлено');
     if (ok) { state.editingPaymentId = null; closeModal('modalAddPayment'); }
   } else {
     const id = state.draft.paymentId || genId('pay');
     const ok = await guarded(btn, 'Збереження оплати...', () => db.savePayment({
-      payment: { id, leadId: lead.id, amount, date, comment, cancelled: false }, isNew: true, leadId: lead.id, leadStatus: nextStatus
+      payment: { id, leadId: lead.id, amount, date, comment, method, feePct, cancelled: false }, isNew: true, leadId: lead.id, leadStatus: nextStatus
     }), 'Платіж додано');
     if (ok) { state.draft.paymentId = null; closeModal('modalAddPayment'); }
   }
@@ -889,6 +901,16 @@ function stopSession() {
   loaderCount = 0; $('globalLoader').classList.remove('active');
   calcCache = null;
 }
+
+document.querySelectorAll('#verSwitch [data-ver]').forEach(b => {
+  b.classList.toggle('active', b.dataset.ver === VER);
+  b.addEventListener('click', () => {
+    if (b.dataset.ver === VER) return;
+    try { localStorage.setItem('staty.ver', b.dataset.ver); } catch (e) { /* ігноруємо */ }
+    location.reload();
+  });
+});
+$('verHint').textContent = VER === 'new' ? 'нова версія (з нуля)' : 'стара версія (архів)';
 
 $('loginEmail').value = CFG.OWNER_EMAIL || '';
 $('loginForm').addEventListener('submit', async e => {
