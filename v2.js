@@ -1,10 +1,10 @@
 // v2.js — новий інтерфейс «Моя стата». Дані: версія 'new' (ver: v2) в тій самій Firestore.
-import * as db from './db.js?v=57';
+import * as db from './db.js?v=58';
 import {
   PAY_METHODS, NEW_RULES_FROM, CONTRACT, toNum, round2, monthKey, shiftMonth, todayStr, isValidDateStr,
   computeStatusByPaidAmount, normalizeLead, normalizePayment, normalizePayout, normalizeSetting,
   createCalc, baseCommissionPct, USD_DIRECTIONS, DEFAULT_USD_PER_EUR
-} from './calc.js?v=57';
+} from './calc.js?v=58';
 
 const CFG = window.APP_CONFIG || {};
 db.setVersion('new');
@@ -82,7 +82,8 @@ function paint() {
       <div class="cell right"><span class="tag ${cls}">${st}</span></div></div>`;
   }).join('') : `<div class="empty">${q ? 'Нічого не знайдено' : 'У цьому місяці ще немає клієнтів. Натисни «+ Новий клієнт», або перегорни місяць.'}</div>`;
 
-  if (S.openId) paintDrawerTop();
+  if (S.pendingOpen && S.leads.some(l => l.id === S.pendingOpen)) { const id = S.pendingOpen; S.pendingOpen = null; openDrawer(id); }
+  else if (S.openId) paintDrawerTop();
 }
 
 /* ---------- панель клієнта ---------- */
@@ -222,7 +223,7 @@ async function saveNewLead() {
     commissionPercent: date.substring(0, 7) >= NEW_RULES_FROM ? baseCommissionPct(direction, tariff) : toNum(s && s.percent),
     status: contract ? CONTRACT : 'Бронь', comment: '', createdDate: date, month: date.substring(0, 7), cancelled: false };
   const maxN = Math.max(0, ...S.leads.map(l => toNum(l.number)), toNum(S.meta.counters && S.meta.counters.lastLeadNumber));
-  if (await guard(() => db.addLead({ lead, payment: null, localMaxNumber: maxN }), 'Клієнта додано')) { closeModal(); S.month = lead.month; render(); openDrawer(lead.id); }
+  if (await guard(() => db.addLead({ lead, payment: null, localMaxNumber: maxN }), 'Клієнта додано')) { closeModal(); S.month = lead.month; S.pendingOpen = lead.id; render(); }
 }
 
 function payoutModal() {
