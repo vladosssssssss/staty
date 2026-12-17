@@ -87,29 +87,51 @@ function paint() {
 }
 
 /* ---------- панель клієнта ---------- */
-const form = { cur: '€', method: 'fop', fee: 0 };
+const FS = { p: { cur: '€', method: 'fop', fee: 0, kind: 'full' }, n: { cur: '€', method: 'fop', fee: 0, kind: 'none' } };
+const KINDS = { none: 'Без оплати', booking: 'Бронь', prepay: 'Передоплата', rest: 'Доплата', full: 'Повна оплата' };
+const markOn = (root, attr, val) => root.querySelectorAll('[' + attr + ']').forEach(x => x.classList.toggle('on', x.getAttribute(attr) === String(val)));
+const ctxLead = pre => (pre === 'p' ? S.leads.find(x => x.id === S.openId) : draftLead());
+const ctxPaid = pre => (pre === 'p' ? paidRaw(S.openId) : 0);
+// блок «як оплатила клієнтка»: тип (бронь/передоплата/доплата/повна), сума, валюта, спосіб (ФОП / Wayforpay / розстрочка), збір, дата
+function payBox(pre, l, o = {}) {
+  const st = FS[pre], usd = isUsd(l);
+  const kinds = o.none ? ['none', 'booking', 'prepay', 'full'] : ['booking', 'prepay', 'rest', 'full'];
+  return `<div class="paybox" data-pre="${pre}">
+    <div><label class="f">Що це за оплата</label><div class="seg" id="${pre}Kinds">${kinds.map(k => `<button data-k="${k}" class="${st.kind === k ? 'on' : ''}">${KINDS[k]}</button>`).join('')}</div></div>
+    <div class="payfields" ${st.kind === 'none' ? 'hidden' : ''}>
+      <div class="g2"><div><label class="f">Сума</label><input class="in mono" id="${pre}Amt" type="number" min="0" step="0.01" placeholder="0"></div>
+        <div><label class="f">Валюта</label><div class="seg">${usd ? '<button data-c="$" class="on">$</button>' : `<button data-c="€" class="${st.cur === '€' ? 'on' : ''}">€</button><button data-c="₴" class="${st.cur === '₴' ? 'on' : ''}">₴</button>`}</div></div></div>
+      <div><label class="f">Як оплатила клієнтка</label><div class="seg">${Object.entries(PAY_METHODS).map(([k, v]) => `<button data-m="${k}" class="${st.method === k ? 'on' : ''}">${esc(v.label)}</button>`).join('')}</div></div>
+      <div class="${o.date ? 'g2' : ''}"><div><label class="f">Збір, % (з суми віднімається)</label><input class="in mono" id="${pre}Fee" type="number" min="0" max="100" step="0.1" value="${st.fee}"></div>
+        ${o.date ? `<div><label class="f">Дата оплати</label><input class="in" id="${pre}Date" type="date" value="${todayStr()}"></div>` : ''}</div>
+      <div class="preview" id="${pre}Prev"></div>
+    </div></div>`;
+}
+function fillAmount(pre) {
+  const st = FS[pre]; if (st.kind !== 'full' && st.kind !== 'rest') return;
+  const l = ctxLead(pre), inp = $(pre + 'Amt'); if (!l || !inp) return;
+  const rem = Math.max(toNum(l.price) - ctxPaid(pre), 0);
+  inp.value = rem > 0 ? String(st.cur === '₴' ? round2(rem * rate() / (isUsd(l) ? usdRate() : 1)) : round2(rem)) : '';
+}
+const kindComment = pre => { const st = FS[pre], v = toNum($(pre + 'Amt').value); return (st.kind !== 'none' ? KINDS[st.kind] : '') + (st.cur === '₴' ? ' · ' + nf(v, 0) + ' ₴' : ''); };
+const chipsHTML = (direction, tariff, target) => { const t = tariffs(direction).find(x => x.tariff === tariff); const ps = t ? [t.price1, t.price2, t.price3].filter(v => v > 0) : []; return ps.length > 1 ? `<div class="chips" data-for="${target}">${ps.map(v => `<button type="button" data-price="${v}">${v}</button>`).join('')}</div>` : ''; };
+const markChips = (target, val) => document.querySelectorAll(`.chips[data-for="${target}"] button`).forEach(b => b.classList.toggle('on', toNum(b.dataset.price) === toNum(val)));
 
 function openDrawer(id) {
   const l = S.leads.find(x => x.id === id); if (!l) return;
-  S.openId = id; Object.assign(form, { cur: isUsd(l) ? '$' : '€', method: 'fop', fee: 0 });
+  S.openId = id; FS.p = { cur: isUsd(l) ? '$' : '€', method: 'fop', fee: 0, kind: paidRaw(l.id) > 0 ? 'rest' : 'full' };
   const d = $('drawer');
   d.innerHTML = `<button class="x" data-act="close">✕</button>
     <h3>${esc(l.clientName || l.nickname)}</h3><div class="nick">${esc(l.nickname)} · #${l.number} · ${esc(l.direction)} / ${esc(l.tariff)}</div>
     <div id="dwTop"></div>
-    <div class="sec"><h4>Новий платіж</h4><div class="addbox">
-      <div class="g2"><div><label class="f">Сума</label><input class="in mono" id="pAmt" type="number" min="0" step="0.01" placeholder="0"></div>
-        <div><label class="f">Валюта</label><div class="seg" id="pCur">${isUsd(l) ? '<button class="on" data-cur="$">$</button>' : '<button class="on" data-cur="€">€</button><button data-cur="₴">₴</button>'}</div></div></div>
-      <div><label class="f">Як оплатив клієнт</label><div class="seg" id="pMeth">${Object.entries(PAY_METHODS).map(([k, v]) => `<button data-m="${k}" class="${k === 'fop' ? 'on' : ''}">${esc(v.label)}</button>`).join('')}</div></div>
-      <div class="g2"><div><label class="f">Збір, %</label><input class="in mono" id="pFee" type="number" min="0" max="100" step="0.1" value="0"></div>
-        <div><label class="f">Дата</label><input class="in" id="pDate" type="date" value="${todayStr()}"></div></div>
-      <div class="preview" id="pPrev"></div>
+    <div class="sec"><h4>Новий платіж</h4><div class="addbox">${l.status === CONTRACT ? '<div class="hint">Договір: кожну частину (половину) вноси окремим платежем — тим способом, яким вона реально прийшла.</div>' : ''}<div id="pWrap">${payBox('p', l, { date: true })}</div>
       <button class="btn pri" data-act="addpay">Додати платіж</button></div></div>
     <div class="sec"><h4>Дані клієнта</h4><div class="addbox">
       <div class="g2"><div><label class="f">Імʼя</label><input class="in" id="eName" value="${esc(l.clientName)}"></div><div><label class="f">Нік</label><input class="in" id="eNick" value="${esc(l.nickname)}"></div></div>
-      <div class="g2"><div><label class="f">Ціна тарифу, ${sym(l)}</label><input class="in mono" id="ePrice" type="number" step="0.01" value="${toNum(l.price)}"></div><div><label class="f">Дата</label><input class="in" id="eDate" type="date" value="${esc(l.createdDate)}"></div></div>
-      <div class="seg" id="eFlags"><button data-flag="contract" class="${l.status === CONTRACT ? 'on' : ''}">Договір</button><button data-flag="cancelled" class="${l.cancelled ? 'on' : ''}">Скасовано</button></div>
+      <div class="g2"><div><label class="f">Ціна тарифу, ${sym(l)}</label><input class="in mono" id="ePrice" type="number" step="0.01" value="${toNum(l.price)}">${chipsHTML(l.direction, l.tariff, 'ePrice')}</div><div><label class="f">Дата</label><input class="in" id="eDate" type="date" value="${esc(l.createdDate)}"></div></div>
+      <div class="flags" id="eFlags"><button class="sw ${l.status === CONTRACT ? 'on' : ''}" data-flag="contract"><i></i><span>Договір<small>платежі вношу вручну</small></span></button><button class="sw bad ${l.cancelled ? 'on' : ''}" data-flag="cancelled"><i></i><span>Скасовано<small>клієнт відмовився</small></span></button></div>
       <div class="g2"><button class="btn" data-act="savelead">Зберегти</button><button class="btn danger" data-act="dellead">Видалити клієнта</button></div></div></div>`;
-  $('shade').hidden = false; d.hidden = false; paintDrawerTop(); updatePreview();
+  $('shade').hidden = false; d.hidden = false; paintDrawerTop(); updatePreview('p'); markChips('ePrice', l.price);
 }
 function closeDrawer() { S.openId = null; $('drawer').hidden = true; $('shade').hidden = true; }
 
@@ -123,31 +145,31 @@ function paintDrawerTop() {
     <div class="sec"><h4>Платежі</h4>${leadPays(l.id).map(p => {
       const fee = toNum(p.feePct), meth = PAY_METHODS[p.method];
       return `<div class="pay ${p.cancelled ? 'off' : ''}"><span class="muted mono">${esc(p.date)}</span>
-        <span><b class="mono">${money(l, p.amount)}</b> <span class="tag n">${meth ? esc(meth.label.split(' ')[0]) : 'ФОП'}${fee ? ' −' + fee + '%' : ''}</span></span>
+        <span><b class="mono">${money(l, p.amount)}</b> <span class="tag n">${meth ? esc(meth.label.split(' ')[0]) : 'ФОП'}${fee ? ' −' + fee + '%' : ''}</span>${p.comment ? `<small class="cm">${esc(p.comment)}</small>` : ''}</span>
         <span class="mono ok">${uah(payCommissionUAH(l, p.amount, fee))}</span><button class="btn sm danger" data-act="delpay" data-pid="${esc(p.id)}">✕</button></div>`;
     }).join('') || '<div class="muted">Платежів ще немає</div>'}</div>`;
 }
 
-function formAmountRaw(l) {
-  const v = toNum($('pAmt').value);
-  if (form.cur === '₴') return round2((v / rate()) * (isUsd(l) ? usdRate() : 1));
+function formAmountRaw(pre) {
+  const l = ctxLead(pre), v = toNum($(pre + 'Amt').value);
+  if (FS[pre].cur === '₴') return round2((v / rate()) * (isUsd(l) ? usdRate() : 1));
   return round2(v);
 }
-function updatePreview() {
-  const l = S.leads.find(x => x.id === S.openId); if (!l || !$('pPrev')) return;
-  const raw = formAmountRaw(l), fee = toNum($('pFee').value);
-  $('pPrev').innerHTML = raw > 0 ? `${form.cur === '₴' ? '= ' + money(l, raw) + ' за курсом ' + nf(rate(), 3) + '. ' : ''}Моя комісія з цього платежу: <b>${uah(payCommissionUAH(l, raw, fee))}</b>` : 'Введи суму — покажу, скільки це тобі';
+function updatePreview(pre) {
+  const el = $(pre + 'Prev'); if (!el) return; const l = ctxLead(pre); if (!l) return;
+  const raw = formAmountRaw(pre), fee = toNum($(pre + 'Fee').value);
+  el.innerHTML = raw > 0 ? `${FS[pre].cur === '₴' ? '= ' + money(l, raw) + ' за курсом ' + nf(rate(), 3) + '. ' : ''}Моя комісія з цього платежу: <b>${uah(payCommissionUAH(l, raw, fee))}</b> · ставка ${nf(calc().factor(l) * 100, 1)}%` : 'Введи суму — покажу, скільки це тобі';
 }
 
 /* ---------- події ---------- */
 async function addPayment() {
   const l = S.leads.find(x => x.id === S.openId); if (!l) return;
-  const raw = formAmountRaw(l); if (!(raw > 0)) { toast('Вкажи суму', true); return; }
+  const raw = formAmountRaw('p'); if (!(raw > 0)) { toast('Вкажи суму', true); return; }
   const date = isValidDateStr($('pDate').value) ? $('pDate').value : todayStr();
   const fee = Math.min(100, Math.max(0, toNum($('pFee').value)));
-  const payment = { id: genId('pay'), leadId: l.id, amount: raw, date, comment: form.cur === '₴' ? `${nf(toNum($('pAmt').value), 0)} ₴` : '', method: form.method, feePct: fee, cancelled: false };
+  const payment = { id: genId('pay'), leadId: l.id, amount: raw, date, comment: kindComment('p'), method: FS.p.method, feePct: fee, cancelled: false };
   const status = computeStatusByPaidAmount(l.status, l.price, paidRaw(l.id) + raw);
-  if (await guard(() => db.savePayment({ payment, isNew: true, leadId: l.id, leadStatus: status }), 'Платіж додано')) { $('pAmt').value = ''; updatePreview(); }
+  if (await guard(() => db.savePayment({ payment, isNew: true, leadId: l.id, leadStatus: status }), 'Платіж додано')) { FS.p.kind = 'rest'; $('pWrap').innerHTML = payBox('p', l, { date: true }); updatePreview('p'); }
 }
 
 document.addEventListener('click', async e => {
@@ -155,8 +177,16 @@ document.addEventListener('click', async e => {
   const row = t.closest('.row'); if (row && !$('drawer').contains(t)) { openDrawer(row.dataset.id); return; }
   const act = t.closest('[data-act]'); const l = S.leads.find(x => x.id === S.openId);
   if (t.id === 'shade') { closeDrawer(); closeModal(); return; }
-  if (t.closest('#pCur [data-cur]')) { form.cur = t.closest('[data-cur]').dataset.cur; document.querySelectorAll('#pCur button').forEach(b => b.classList.toggle('on', b.dataset.cur === form.cur)); updatePreview(); return; }
-  if (t.closest('#pMeth [data-m]')) { form.method = t.closest('[data-m]').dataset.m; $('pFee').value = PAY_METHODS[form.method].fee; document.querySelectorAll('#pMeth button').forEach(b => b.classList.toggle('on', b.dataset.m === form.method)); updatePreview(); return; }
+  const bx = t.closest('.paybox'), pb = bx && t.closest('button[data-k],button[data-c],button[data-m]');
+  if (pb) {
+    const pre = bx.dataset.pre, st = FS[pre];
+    if (pb.dataset.k) { st.kind = pb.dataset.k; bx.querySelector('.payfields').hidden = st.kind === 'none'; markOn(bx, 'data-k', st.kind); fillAmount(pre); }
+    else if (pb.dataset.c) { st.cur = pb.dataset.c; markOn(bx, 'data-c', st.cur); fillAmount(pre); }
+    else { st.method = pb.dataset.m; st.fee = PAY_METHODS[st.method].fee; $(pre + 'Fee').value = st.fee; markOn(bx, 'data-m', st.method); }
+    updatePreview(pre); return;
+  }
+  const ch = t.closest('.chips [data-price]');
+  if (ch) { const tg = ch.closest('.chips').dataset.for; $(tg).value = ch.dataset.price; markChips(tg, ch.dataset.price); if (tg === 'nPrice') { fillAmount('n'); updatePreview('n'); } return; }
   if (t.closest('#eFlags [data-flag]')) { t.closest('[data-flag]').classList.toggle('on'); return; }
   if (!act) return;
   const a = act.dataset.act;
@@ -181,7 +211,12 @@ document.addEventListener('click', async e => {
   else if (a === 'delpayout') { if (sureClick(act)) await guard(() => db.deletePayout(act.dataset.pid), 'Видалено'); }
   else if (a === 'saverate') { const v = toNum($('rIn').value); if (v > 0 && await guard(() => db.saveRate(v), 'Курс збережено')) closeModal(); }
 });
-document.addEventListener('input', e => { if (e.target.id === 'pAmt' || e.target.id === 'pFee') updatePreview(); });
+document.addEventListener('input', e => {
+  const id = e.target.id, bx = e.target.closest('.paybox');
+  if (bx && (id.endsWith('Amt') || id.endsWith('Fee'))) updatePreview(bx.dataset.pre);
+  else if (id === 'nPrice') { markChips('nPrice', e.target.value); fillAmount('n'); updatePreview('n'); }
+  else if (id === 'ePrice') markChips('ePrice', e.target.value);
+});
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeDrawer(); closeModal(); } });
 
 function sureClick(btn, text) {
@@ -191,39 +226,52 @@ function sureClick(btn, text) {
 }
 
 /* ---------- модалки ---------- */
-function openModal(html) { $('modal').innerHTML = html; $('modal').hidden = false; $('shade').hidden = false; }
+function openModal(html, wide) { $('modal').innerHTML = html; $('modal').className = 'modal' + (wide ? ' wide' : ''); $('modal').hidden = false; $('shade').hidden = false; }
 function closeModal() { $('modal').hidden = true; if (!S.openId) $('shade').hidden = true; }
 
 const dirs = () => [...new Set(S.settings.map(s => s.direction))];
 const tariffs = d => S.settings.filter(s => s.direction === d).sort((a, b) => a.order - b.order);
 
+function draftLead() {
+  const direction = $('nDir').value, tariff = $('nTar').value, price = toNum($('nPrice').value);
+  const sRow = tariffs(direction).find(x => x.tariff === tariff);
+  const date = isValidDateStr($('nDate').value) ? $('nDate').value : todayStr();
+  const contract = $('nFlags').querySelector('[data-flag="contract"]').classList.contains('on');
+  return { id: S.draftId || (S.draftId = genId('lead')), clientName: $('nName').value.trim(), nickname: $('nNick').value.trim(), direction, tariff, price, currency: USD_DIRECTIONS.includes(direction) ? 'USD' : 'EUR',
+    commissionPercent: date.substring(0, 7) >= NEW_RULES_FROM ? baseCommissionPct(direction, tariff) : toNum(sRow && sRow.percent),
+    status: contract ? CONTRACT : 'Бронь', comment: '', createdDate: date, month: date.substring(0, 7), cancelled: false };
+}
+function renderNPay() {
+  const l = draftLead(); FS.n.cur = isUsd(l) ? '$' : (FS.n.cur === '$' ? '€' : FS.n.cur);
+  $('nPay').innerHTML = payBox('n', l, { none: true }); fillAmount('n'); updatePreview('n');
+}
 $('btnNew').addEventListener('click', () => {
-  const ds = dirs();
+  const ds = dirs(); S.draftId = null; FS.n = { cur: '€', method: 'fop', fee: 0, kind: 'none' };
   openModal(`<h3>Новий клієнт</h3>
     <div class="g2"><div><label class="f">Імʼя</label><input class="in" id="nName"></div><div><label class="f">Нік (@…)</label><input class="in" id="nNick"></div></div>
     <div class="g2"><div><label class="f">Напрямок</label><select class="sel" id="nDir">${ds.map(d => `<option>${esc(d)}</option>`).join('')}</select></div><div><label class="f">Тариф</label><select class="sel" id="nTar"></select></div></div>
-    <div class="g2"><div><label class="f">Ціна</label><input class="in mono" id="nPrice" type="number" step="0.01"><div class="seg" id="nChips" style="margin-top:6px"></div></div><div><label class="f">Дата</label><input class="in" id="nDate" type="date" value="${todayStr()}"></div></div>
-    <div class="seg" id="nFlags"><button data-flag="contract">Договір (вноситиму платежі вручну)</button></div>
-    <div class="g2"><button class="btn" data-act="closemodal">Скасувати</button><button class="btn pri" data-act="savenew">Додати</button></div>`);
-  const fillT = () => { $('nTar').innerHTML = tariffs($('nDir').value).map(s => `<option>${esc(s.tariff)}</option>`).join(''); fillP(); };
-  const fillP = () => { const s = tariffs($('nDir').value).find(x => x.tariff === $('nTar').value); if (!s) return; const ps = [s.price1, s.price2, s.price3].filter(v => v > 0); $('nPrice').value = ps[0] || ''; $('nChips').innerHTML = ps.length > 1 ? ps.map(v => `<button data-price="${v}">${v}</button>`).join('') : ''; };
+    <div class="g2"><div><label class="f">Ціна</label><input class="in mono" id="nPrice" type="number" step="0.01"><div id="nChipsBox"></div></div><div><label class="f">Дата</label><input class="in" id="nDate" type="date" value="${todayStr()}"></div></div>
+    <div class="flags" id="nFlags"><button type="button" class="sw" data-flag="contract"><i></i><span>Договір<small>оплата частинами — платежі вношу вручну</small></span></button></div>
+    <div class="sec2"><h4>Оплата</h4><div class="addbox" id="nPay"></div></div>
+    <div class="g2"><button class="btn" data-act="closemodal">Скасувати</button><button class="btn pri" data-act="savenew">Додати</button></div>`, true);
+  const fillP = () => { const sRow = tariffs($('nDir').value).find(x => x.tariff === $('nTar').value); if (!sRow) return; const ps = [sRow.price1, sRow.price2, sRow.price3].filter(v => v > 0); $('nPrice').value = ps[0] || ''; $('nChipsBox').innerHTML = chipsHTML($('nDir').value, $('nTar').value, 'nPrice'); markChips('nPrice', $('nPrice').value); renderNPay(); };
+  const fillT = () => { $('nTar').innerHTML = tariffs($('nDir').value).map(x => `<option>${esc(x.tariff)}</option>`).join(''); fillP(); };
   $('nDir').onchange = fillT; $('nTar').onchange = fillP; fillT();
-  $('nChips').onclick = e => { const b = e.target.closest('[data-price]'); if (b) $('nPrice').value = b.dataset.price; };
   $('nFlags').onclick = e => { const b = e.target.closest('button'); if (b) b.classList.toggle('on'); };
 });
 
 async function saveNewLead() {
-  const name = $('nName').value.trim(), nick = $('nNick').value.trim(), direction = $('nDir').value, tariff = $('nTar').value, price = toNum($('nPrice').value);
-  if (!name && !nick) { toast('Вкажи імʼя або нік', true); return; }
+  const lead = draftLead(), { price } = lead; S.draftId = null;
+  if (!lead.clientName && !lead.nickname) { toast('Вкажи імʼя або нік', true); return; }
   if (!(price > 0)) { toast('Вкажи ціну', true); return; }
-  const s = tariffs(direction).find(x => x.tariff === tariff);
-  const date = isValidDateStr($('nDate').value) ? $('nDate').value : todayStr();
-  const contract = $('nFlags').firstElementChild.classList.contains('on');
-  const lead = { id: genId('lead'), clientName: name, nickname: nick, direction, tariff, price, currency: USD_DIRECTIONS.includes(direction) ? 'USD' : 'EUR',
-    commissionPercent: date.substring(0, 7) >= NEW_RULES_FROM ? baseCommissionPct(direction, tariff) : toNum(s && s.percent),
-    status: contract ? CONTRACT : 'Бронь', comment: '', createdDate: date, month: date.substring(0, 7), cancelled: false };
+  let payment = null; const st = FS.n;
+  if (st.kind !== 'none') {
+    const raw = formAmountRaw('n'); if (!(raw > 0)) { toast('Вкажи суму оплати або обери «Без оплати»', true); return; }
+    payment = { id: genId('pay'), leadId: lead.id, amount: raw, date: lead.createdDate, comment: kindComment('n'), method: st.method, feePct: Math.min(100, Math.max(0, toNum($('nFee').value))), cancelled: false };
+    lead.status = computeStatusByPaidAmount(lead.status, price, raw);
+  }
   const maxN = Math.max(0, ...S.leads.map(l => toNum(l.number)), toNum(S.meta.counters && S.meta.counters.lastLeadNumber));
-  if (await guard(() => db.addLead({ lead, payment: null, localMaxNumber: maxN }), 'Клієнта додано')) { closeModal(); S.month = lead.month; S.pendingOpen = lead.id; render(); }
+  if (await guard(() => db.addLead({ lead, payment, localMaxNumber: maxN }), 'Клієнта додано')) { closeModal(); S.month = lead.month; S.pendingOpen = lead.id; render(); }
 }
 
 function payoutModal() {
