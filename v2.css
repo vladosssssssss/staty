@@ -149,3 +149,16 @@ label.f { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5
 *::-webkit-scrollbar-thumb { background: rgba(124,108,255,.35); border-radius: 999px; border: 3px solid transparent; background-clip: content-box; }
 *::-webkit-scrollbar-thumb:hover { background: rgba(163,152,255,.7); background-clip: content-box; border: 3px solid transparent; }
 .drawer, .modal { scrollbar-gutter: stable; }
+
+/* власний випадаючий список */
+.cs { position: relative; }
+.cs-btn { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; background: var(--s2); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 9px 12px; text-align: left; transition: .15s; }
+.cs-btn:hover { border-color: var(--line2); background: var(--s3); }
+.cs-btn i { width: 7px; height: 7px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg) translateY(-2px); transition: .15s; flex: none; }
+.cs-btn.open, .cs-btn:focus-visible { border-color: var(--acc); box-shadow: 0 0 0 3px var(--acc-soft); outline: none; }
+.cs-btn.open i { transform: rotate(225deg) translateY(-2px); border-color: var(--acc2); }
+.cs-list { position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 30; background: var(--s2); border: 1px solid var(--line2); border-radius: 12px; padding: 5px; max-height: 260px; overflow: auto; box-shadow: 0 18px 50px rgba(0,0,0,.65); animation: pop2 .12s ease; }
+@keyframes pop2 { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+.cs-opt { padding: 9px 12px; border-radius: 8px; cursor: pointer; color: var(--muted); display: flex; justify-content: space-between; align-items: center; transition: background .12s, color .12s; }
+.cs-opt:hover { background: var(--acc-soft); color: var(--text); }
+.cs-opt.on { background: var(--acc); color: #fff; } .cs-opt.on::after { content: '✓'; font-size: 12px; }

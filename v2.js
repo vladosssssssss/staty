@@ -225,7 +225,29 @@ function sureClick(btn, text) {
 }
 
 /* ---------- модалки ---------- */
-function openModal(html, wide) { $('modal').innerHTML = html; $('modal').className = 'modal' + (wide ? ' wide' : ''); $('modal').hidden = false; $('shade').hidden = false; }
+function openModal(html, wide) { $('modal').innerHTML = html; $('modal').className = 'modal' + (wide ? ' wide' : ''); $('modal').hidden = false; $('shade').hidden = false; enhanceSelects($('modal')); }
+
+/* власні випадаючі списки замість системних <select> (щоб був наш стиль) */
+function closeSelects(except) { document.querySelectorAll('.cs').forEach(w => { if (w !== except) { w.querySelector('.cs-list').hidden = true; w.querySelector('.cs-btn').classList.remove('open'); } }); }
+document.addEventListener('click', e => { if (!e.target.closest('.cs')) closeSelects(); });
+function enhanceSelects(root) {
+  root.querySelectorAll('select.sel:not([data-cs])').forEach(sel => {
+    sel.dataset.cs = '1'; sel.style.display = 'none';
+    const wrap = document.createElement('div'); wrap.className = 'cs';
+    wrap.innerHTML = '<button type="button" class="cs-btn"><span></span><i></i></button><div class="cs-list" hidden></div>';
+    sel.after(wrap);
+    const btn = wrap.querySelector('.cs-btn'), list = wrap.querySelector('.cs-list');
+    const sync = () => {
+      btn.firstElementChild.textContent = (sel.options[sel.selectedIndex] || {}).text || '';
+      list.innerHTML = [...sel.options].map((o, i) => `<div class="cs-opt ${i === sel.selectedIndex ? 'on' : ''}" data-i="${i}">${esc(o.text)}</div>`).join('');
+    };
+    sync();
+    new MutationObserver(sync).observe(sel, { childList: true });
+    sel.addEventListener('change', sync);
+    btn.addEventListener('click', e => { e.stopPropagation(); const open = list.hidden; closeSelects(wrap); list.hidden = !open; btn.classList.toggle('open', open); });
+    list.addEventListener('click', e => { const o = e.target.closest('.cs-opt'); if (!o) return; sel.selectedIndex = +o.dataset.i; sel.dispatchEvent(new Event('change')); list.hidden = true; btn.classList.remove('open'); });
+  });
+}
 function closeModal() { $('modal').hidden = true; if (!S.openId) $('shade').hidden = true; }
 
 const dirs = () => [...new Set(S.settings.map(s => s.direction))];
