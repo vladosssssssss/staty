@@ -236,7 +236,7 @@ function draftLead() {
   const sRow = tariffs(direction).find(x => x.tariff === tariff);
   const date = isValidDateStr($('nDate').value) ? $('nDate').value : todayStr();
   const contract = $('nFlags').querySelector('[data-flag="contract"]').classList.contains('on');
-  return { id: S.draftId || (S.draftId = genId('lead')), clientName: $('nName').value.trim(), nickname: $('nNick').value.trim(), direction, tariff, price, currency: USD_DIRECTIONS.includes(direction) ? 'USD' : 'EUR',
+  return { id: S.draftId || (S.draftId = genId('lead')), clientName: $('nName').value.trim(), nickname: $('nNick').value.trim(), direction, tariff, price, currency: 'EUR',
     commissionPercent: date.substring(0, 7) >= NEW_RULES_FROM ? baseCommissionPct(direction, tariff) : toNum(sRow && sRow.percent),
     status: contract ? CONTRACT : 'Бронь', comment: '', createdDate: date, month: date.substring(0, 7), cancelled: false };
 }
