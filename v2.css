@@ -87,7 +87,7 @@ button { cursor: pointer; }
 .kv { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .kv > div { background: var(--s2); border-radius: var(--r-sm); padding: 10px 12px; }
 .kv small { display: block; color: var(--muted); font-size: 11.5px; } .kv b { font-family: var(--mono); font-size: 15px; font-weight: 600; }
-.pay { display: grid; grid-template-columns: 96px 1fr auto auto; gap: 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.pay { display: grid; grid-template-columns: 96px 1fr auto auto auto; gap: 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .pay:last-child { border: 0; }
 .in, .sel { width: 100%; background: var(--s2); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 9px 12px; outline: none; }
 .in:focus, .sel:focus { border-color: var(--acc); }
@@ -162,3 +162,6 @@ label.f { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5
 .cs-opt { padding: 9px 12px; border-radius: 8px; cursor: pointer; color: var(--muted); display: flex; justify-content: space-between; align-items: center; transition: background .12s, color .12s; }
 .cs-opt:hover { background: var(--acc-soft); color: var(--text); }
 .cs-opt.on { background: var(--acc); color: #fff; } .cs-opt.on::after { content: '✓'; font-size: 12px; }
+
+.pay-edit { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 12px 12px; margin-top: -2px; background: var(--s2); border-radius: var(--r-sm); border: 1px solid var(--line); }
+.pay-edit small { flex-basis: 100%; }

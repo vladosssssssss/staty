@@ -1,5 +1,5 @@
 // v2.js — новий інтерфейс «Моя стата». Дані: версія 'new' (ver: v2) в тій самій Firestore.
-import * as db from './db.js?v=58';
+import * as db from './db.js?v=59';
 import {
   PAY_METHODS, NEW_RULES_FROM, CONTRACT, toNum, round2, monthKey, shiftMonth, todayStr, isValidDateStr,
   computeStatusByPaidAmount, normalizeLead, normalizePayment, normalizePayout, normalizeSetting,
@@ -14,21 +14,26 @@ const nf = (n, d = 0) => toNum(n).toLocaleString('uk-UA', { minimumFractionDigit
 const uah = n => nf(n, 0) + ' ₴';
 const genId = p => p + '-' + ((window.crypto && crypto.randomUUID) ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2, 10));
 
-const S = { user: null, leads: [], payments: [], payouts: [], settings: [], meta: {}, loaded: {}, month: monthKey(new Date()), q: '', openId: null, unsub: null };
+const S = { user: null, leads: [], payments: [], legacyLeads: [], legacyPayments: [], payouts: [], settings: [], meta: {}, loaded: {}, month: monthKey(new Date()), q: '', openId: null, unsub: null };
 const rate = () => toNum(S.meta.app && S.meta.app.uahRate) || toNum(CFG.UAH_RATE) || 1;
 const usdRate = () => toNum(S.meta.app && S.meta.app.usdPerEur) || toNum(CFG.USD_PER_EUR) || DEFAULT_USD_PER_EUR;
 const isUsd = l => !!l && l.currency === 'USD';
 const sym = l => (isUsd(l) ? '$' : '€');
 const money = (l, n) => nf(n, Math.abs(n % 1) > 0.004 ? 2 : 0) + ' ' + sym(l);
 let C = null;
-const calc = () => C || (C = createCalc({ leads: S.leads, payments: S.payments, payouts: S.payouts, settings: S.settings, meta: S.meta, manualContractsAll: true }, new Date()));
+const calc = () => C || (C = createCalc({ leads: allLeads(), payments: S.payments, payouts: S.payouts, settings: S.settings, meta: S.meta, manualContractsAll: true }, new Date()));
 
 function toast(msg, err) { const t = $('toast'); t.textContent = msg; t.className = 'toast show' + (err ? ' err' : ''); clearTimeout(toast.t); toast.t = setTimeout(() => { t.className = 'toast'; }, 4500); }
 const guard = async (fn, okMsg) => { try { await fn(); if (okMsg) toast(okMsg); return true; } catch (e) { console.error(e); toast('Помилка: ' + ((e && e.code) || (e && e.message) || e), true); return false; } };
 
 /* ---------- розрахунки ---------- */
-const paidRaw = id => S.payments.filter(p => p.leadId === id && !p.cancelled).reduce((s, p) => s + toNum(p.amount), 0);
-const leadPays = id => S.payments.filter(p => p.leadId === id).sort((a, b) => String(a.date).localeCompare(String(b.date)));
+// стара база: клієнти й оплати з попередньої версії (читаємо, щоб знаходити їх і додавати нові оплати)
+const getLead = id => S.leads.find(x => x.id === id) || S.legacyLeads.find(x => x.id === id);
+const isLegacy = l => !!l && !S.leads.some(x => x.id === l.id);
+const activeLegacy = () => S.legacyLeads.filter(l => S.payments.some(p => p.leadId === l.id));
+const allLeads = () => [...S.leads, ...activeLegacy()];
+const paidRaw = id => [...S.payments, ...S.legacyPayments].filter(p => p.leadId === id && !p.cancelled).reduce((s, p) => s + toNum(p.amount), 0);
+const leadPays = id => [...S.legacyPayments, ...S.payments].filter(p => p.leadId === id).sort((a, b) => String(a.date).localeCompare(String(b.date)));
 // комісія менеджера з одного платежу, ₴ (після збору способу оплати)
 function payCommissionUAH(l, amountRaw, feePct) {
   const net = toNum(amountRaw) * (1 - toNum(feePct) / 100);
@@ -56,7 +61,7 @@ function paint() {
   $('mLabel').textContent = monthTitle(m);
   $('rateBtn').textContent = 'Курс ' + nf(R, 3);
   const rows = c.monthRows(m);
-  const earnEUR = S.leads.reduce((s, l) => s + c.leadCommissionFact(l, m), 0);
+  const earnEUR = allLeads().reduce((s, l) => s + c.leadCommissionFact(l, m), 0);
   const potEUR = rows.thisMonth.reduce((s, l) => s + c.leadCommissionPotential(l), 0);
   const gotUAH = S.payouts.filter(p => String(p.date).startsWith(m)).reduce((s, p) => s + toNum(p.amountUAH), 0);
   const left = earnEUR * R - gotUAH;
@@ -66,22 +71,23 @@ function paint() {
   $('tGot').textContent = uah(gotUAH);
   $('tGotSub').textContent = (left >= 0 ? 'ще не отримано: ' : 'отримано більше на ') + uah(Math.abs(left)) + ' (лише цей місяць)';
   $('tGotSub').classList.toggle('bad', left < -0.5);
-  let list = [...rows.thisMonth, ...rows.extra];
+  let list = [...rows.thisMonth, ...rows.extra]; const seen = new Set(list.map(l => l.id));
+  allLeads().forEach(l => { if (!seen.has(l.id) && S.payments.some(p => p.leadId === l.id && !p.cancelled && String(p.date).startsWith(m))) { list.push(l); seen.add(l.id); } });
   const q = S.q.trim().toLowerCase().replace(/^[@#]/, '');
-  if (q) list = S.leads.filter(l => (l.clientName + ' ' + l.nickname + ' ' + l.number).toLowerCase().includes(q)).sort((a, b) => String(b.createdDate).localeCompare(String(a.createdDate)));
+  if (q) list = [...S.leads, ...S.legacyLeads].filter(l => (l.clientName + ' ' + l.nickname + ' ' + l.number).toLowerCase().includes(q)).sort((a, b) => String(b.createdDate).localeCompare(String(a.createdDate)));
   $('list').innerHTML = list.length ? list.map(l => {
     const paid = paidRaw(l.id), price = toNum(l.price), pct = price > 0 ? Math.min(100, paid / price * 100) : 0;
     const [st, cls] = statusOf(l);
     const mEarn = c.leadCommissionFact(l, m) * R, tEarn = c.leadCommissionFact(l) * R;
     return `<div class="row ${l.cancelled ? 'off' : ''}" data-id="${esc(l.id)}">
       <div class="cell"><div class="nm">${esc(l.clientName || l.nickname || '—')}</div><div class="nick">${esc(l.nickname)} · #${l.number} · ${esc(l.createdDate)}</div></div>
-      <div class="cell"><span class="tag n">${esc(l.direction)}</span><span class="tag">${esc(l.tariff)}</span></div>
+      <div class="cell"><span class="tag n">${esc(l.direction)}</span><span class="tag">${esc(l.tariff)}</span>${isLegacy(l) ? '<span class="tag c">стара база</span>' : ''}</div>
       <div class="cell"><span class="mono">${money(l, paid)}</span> <span class="muted">/ ${money(l, price)}</span><div class="prog"><i style="width:${pct}%"></i></div></div>
       <div class="cell right"><span class="mono ${mEarn > 0 ? 'ok' : 'muted'}">${uah(mEarn)}</span><small>всього ${uah(tEarn)}</small></div>
       <div class="cell right"><span class="tag ${cls}">${st}</span></div></div>`;
   }).join('') : `<div class="empty">${q ? 'Нічого не знайдено' : 'У цьому місяці ще немає клієнтів. Натисни «+ Новий клієнт», або перегорни місяць.'}</div>`;
 
-  if (S.pendingOpen && S.leads.some(l => l.id === S.pendingOpen)) { const id = S.pendingOpen; S.pendingOpen = null; openDrawer(id); }
+  if (S.pendingOpen && getLead(S.pendingOpen)) { const id = S.pendingOpen; S.pendingOpen = null; openDrawer(id); }
   else if (S.openId) paintDrawerTop();
 }
 
@@ -89,7 +95,7 @@ function paint() {
 const FS = { p: { cur: '€', method: 'fop', fee: 0, kind: 'full', contract: false }, n: { cur: '€', method: 'fop', fee: 0, kind: 'none', contract: false } };
 const KINDS = { none: 'Без оплати', booking: 'Бронь', prepay: 'Передоплата', rest: 'Доплата', full: 'Повна оплата' };
 const markOn = (root, attr, val) => root.querySelectorAll('[' + attr + ']').forEach(x => x.classList.toggle('on', x.getAttribute(attr) === String(val)));
-const ctxLead = pre => (pre === 'p' ? S.leads.find(x => x.id === S.openId) : draftLead());
+const ctxLead = pre => (pre === 'p' ? getLead(S.openId) : draftLead());
 const ctxPaid = pre => (pre === 'p' ? paidRaw(S.openId) : 0);
 // блок «як оплатила клієнтка»: тип (бронь/передоплата/доплата/повна), сума, валюта, спосіб (ФОП / Wayforpay / розстрочка), збір, дата
 function payBox(pre, l, o = {}) {
@@ -118,35 +124,38 @@ const chipsHTML = (direction, tariff, target) => { const t = tariffs(direction).
 const markChips = (target, val) => document.querySelectorAll(`.chips[data-for="${target}"] button`).forEach(b => b.classList.toggle('on', toNum(b.dataset.price) === toNum(val)));
 
 function openDrawer(id) {
-  const l = S.leads.find(x => x.id === id); if (!l) return;
+  const l = getLead(id); if (!l) return;
   S.openId = id; FS.p = { cur: isUsd(l) ? '$' : '€', method: 'fop', fee: 0, kind: paidRaw(l.id) > 0 ? 'rest' : 'full', contract: l.status === CONTRACT };
   const d = $('drawer');
   d.innerHTML = `<button class="x" data-act="close">✕</button>
-    <h3>${esc(l.clientName || l.nickname)}</h3><div class="nick">${esc(l.nickname)} · #${l.number} · ${esc(l.direction)} / ${esc(l.tariff)}</div>
+    <h3>${esc(l.clientName || l.nickname)}</h3><div class="nick">${esc(l.nickname)} · #${l.number} · ${esc(l.direction)} / ${esc(l.tariff)}</div>${isLegacy(l) ? '<div class="hint">Клієнт зі старої бази. Нові оплати рахуються по-новому — в місяць дати платежу. Старі оплати можна виправити (✎). Дані клієнта не змінюються.</div>' : ''}
     <div id="dwTop"></div>
     <div class="sec"><h4>Новий платіж</h4><div class="addbox">${l.status === CONTRACT ? '<div class="hint">Договір: кожну частину (половину) вноси окремим платежем — тим способом, яким вона реально прийшла.</div>' : ''}<div id="pWrap">${payBox('p', l, { date: true })}</div>
       <button class="btn pri" data-act="addpay">Додати платіж</button></div></div>
-    <div class="sec"><h4>Дані клієнта</h4><div class="addbox">
+    ${isLegacy(l) ? '' : `<div class="sec"><h4>Дані клієнта</h4><div class="addbox">
       <div class="g2"><div><label class="f">Імʼя</label><input class="in" id="eName" value="${esc(l.clientName)}"></div><div><label class="f">Нік</label><input class="in" id="eNick" value="${esc(l.nickname)}"></div></div>
       <div class="g2"><div><label class="f">Ціна тарифу, ${sym(l)}</label><input class="in mono" id="ePrice" type="number" step="0.01" value="${toNum(l.price)}">${chipsHTML(l.direction, l.tariff, 'ePrice')}</div><div><label class="f">Дата</label><input class="in" id="eDate" type="date" value="${esc(l.createdDate)}"></div></div>
       <div class="flags" id="eFlags"><button class="sw ${l.status === CONTRACT ? 'on' : ''}" data-flag="contract"><i></i><span>Договір<small>платежі вношу вручну</small></span></button><button class="sw bad ${l.cancelled ? 'on' : ''}" data-flag="cancelled"><i></i><span>Скасовано<small>клієнт відмовився</small></span></button></div>
-      <div class="g2"><button class="btn" data-act="savelead">Зберегти</button><button class="btn danger" data-act="dellead">Видалити клієнта</button></div></div></div>`;
+      <div class="g2"><button class="btn" data-act="savelead">Зберегти</button><button class="btn danger" data-act="dellead">Видалити клієнта</button></div></div></div>`}`;
   $('shade').hidden = false; d.hidden = false; paintDrawerTop(); updatePreview('p'); markChips('ePrice', l.price);
 }
 function closeDrawer() { S.openId = null; $('drawer').hidden = true; $('shade').hidden = true; }
 
 function paintDrawerTop() {
-  const l = S.leads.find(x => x.id === S.openId), box = $('dwTop'); if (!l || !box) return;
+  const l = getLead(S.openId), box = $('dwTop'); if (!l || !box) return;
   const c = calc(), R = rate(), paid = paidRaw(l.id), price = toNum(l.price);
-  const mine = c.leadCommissionFact(l) * R, full = price * (isUsd(l) ? 1 / usdRate() : 1) * c.factor(l) * R;
+  const mine = c.leadCommissionFact(l) * R, remEur = Math.max(price - paid, 0) * (isUsd(l) ? 1 / usdRate() : 1), full = isLegacy(l) ? mine + remEur * c.factor(l) * R : price * (isUsd(l) ? 1 / usdRate() : 1) * c.factor(l) * R;
   box.innerHTML = `<div class="sec"><div class="kv">
       <div><small>Оплачено</small><b>${money(l, paid)}</b></div><div><small>Залишок</small><b>${money(l, Math.max(price - paid, 0))}</b></div><div><small>Ціна</small><b>${money(l, price)}</b></div>
-      <div><small>Моя комісія зараз</small><b class="ok">${uah(mine)}</b></div><div><small>Якщо оплатить все</small><b>${uah(full)}</b></div><div><small>Ставка</small><b>${nf(c.factor(l) * 100, 1)}%</b></div></div></div>
+      <div><small>${isLegacy(l) ? 'Комісія з нових оплат' : 'Моя комісія зараз'}</small><b class="ok">${uah(mine)}</b></div><div><small>Якщо оплатить все</small><b>${uah(full)}</b></div><div><small>Ставка</small><b>${nf(c.factor(l) * 100, 1)}%</b></div></div></div>
     <div class="sec"><h4>Платежі</h4>${leadPays(l.id).map(p => {
-      const fee = toNum(p.feePct), meth = PAY_METHODS[p.method];
+      const fee = toNum(p.feePct), meth = PAY_METHODS[p.method], old = !!p._old, editing = S.editPay === p.id;
       return `<div class="pay ${p.cancelled ? 'off' : ''}"><span class="muted mono">${esc(p.date)}</span>
-        <span><b class="mono">${money(l, p.amount)}</b> <span class="tag n">${meth ? esc(meth.label.split(' ')[0]) : 'ФОП'}${fee ? ' −' + fee + '%' : ''}</span>${p.contract ? ' <span class="tag c">договір</span>' : ''}${p.comment ? `<small class="cm">${esc(p.comment)}</small>` : ''}</span>
-        <span class="mono ok">${uah(payCommissionUAH(l, p.amount, fee))}</span><button class="btn sm danger" data-act="delpay" data-pid="${esc(p.id)}">✕</button></div>`;
+        <span><b class="mono">${money(l, p.amount)}</b> <span class="tag n">${meth ? esc(meth.label.split(' ')[0]) : 'ФОП'}${fee ? ' −' + fee + '%' : ''}</span>${old ? ' <span class="tag c">стара</span>' : ''}${p.contract ? ' <span class="tag c">договір</span>' : ''}${p.comment ? `<small class="cm">${esc(p.comment)}</small>` : ''}</span>
+        <span class="mono ${old ? 'muted' : 'ok'}">${uah(payCommissionUAH(l, p.amount, fee))}</span>
+        <button class="btn sm" data-act="editpay" data-pid="${esc(p.id)}" title="Змінити спосіб оплати">✎</button>
+        ${old ? '<span></span>' : `<button class="btn sm danger" data-act="delpay" data-pid="${esc(p.id)}">✕</button>`}</div>
+        ${editing ? `<div class="pay-edit"><span class="muted">Як вона оплатила:</span><div class="seg">${Object.entries(PAY_METHODS).map(([k, v]) => `<button data-pmeth="${k}" data-pid="${esc(p.id)}" class="${(p.method || 'fop') === k ? 'on' : ''}">${esc(v.label)}</button>`).join('')}</div>${old ? '<small class="muted">Змінюється і в старій версії.</small>' : ''}</div>` : ''}`;
     }).join('') || '<div class="muted">Платежів ще немає</div>'}</div>`;
 }
 
@@ -163,19 +172,19 @@ function updatePreview(pre) {
 
 /* ---------- події ---------- */
 async function addPayment() {
-  const l = S.leads.find(x => x.id === S.openId); if (!l) return;
+  const l = getLead(S.openId); if (!l) return;
   const raw = formAmountRaw('p'); if (!(raw > 0)) { toast('Вкажи суму', true); return; }
   const date = isValidDateStr($('pDate').value) ? $('pDate').value : todayStr();
   const fee = Math.min(100, Math.max(0, toNum($('pFee').value)));
   const payment = { id: genId('pay'), leadId: l.id, amount: raw, date, comment: kindComment('p'), method: FS.p.method, feePct: fee, contract: !!FS.p.contract && FS.p.kind !== 'booking', cancelled: false };
   const status = computeStatusByPaidAmount(payment.contract ? CONTRACT : l.status, l.price, paidRaw(l.id) + raw);
-  if (await guard(() => db.savePayment({ payment, isNew: true, leadId: l.id, leadStatus: status }), 'Платіж додано')) { FS.p.kind = 'rest'; $('pWrap').innerHTML = payBox('p', l, { date: true }); updatePreview('p'); }
+  if (await guard(() => db.savePayment({ payment, isNew: true, leadId: l.id, leadStatus: isLegacy(l) ? undefined : status }), 'Платіж додано')) { FS.p.kind = 'rest'; $('pWrap').innerHTML = payBox('p', l, { date: true }); updatePreview('p'); }
 }
 
 document.addEventListener('click', async e => {
   const t = e.target;
   const row = t.closest('.row'); if (row && !$('drawer').contains(t)) { openDrawer(row.dataset.id); return; }
-  const act = t.closest('[data-act]'); const l = S.leads.find(x => x.id === S.openId);
+  const act = t.closest('[data-act]'); const l = getLead(S.openId);
   if (t.id === 'shade') { closeDrawer(); closeModal(); return; }
   const bx = t.closest('.paybox'), pb = bx && t.closest('button[data-k],button[data-c],button[data-m],button[data-ctr]');
   if (pb) {
@@ -189,6 +198,9 @@ document.addEventListener('click', async e => {
     else { st.method = pb.dataset.m; st.fee = PAY_METHODS[st.method].fee; $(pre + 'Fee').value = st.fee; markOn(bx, 'data-m', st.method); }
     updatePreview(pre); return;
   }
+  const pm = t.closest('[data-pmeth]');
+  if (pm) { const pid = pm.dataset.pid, k = pm.dataset.pmeth, lead = getLead(S.openId); S.editPay = null;
+    await guard(() => db.savePayment({ payment: { id: pid, method: k, feePct: PAY_METHODS[k].fee }, isNew: false, leadId: lead.id }), 'Спосіб оплати змінено'); return; }
   const ch = t.closest('.chips [data-price]');
   if (ch) { const tg = ch.closest('.chips').dataset.for; $(tg).value = ch.dataset.price; markChips(tg, ch.dataset.price); if (tg === 'nPrice') { fillAmount('n'); updatePreview('n'); } return; }
   if (t.closest('#eFlags [data-flag]')) { t.closest('[data-flag]').classList.toggle('on'); return; }
@@ -196,10 +208,11 @@ document.addEventListener('click', async e => {
   const a = act.dataset.act;
   if (a === 'close') closeDrawer();
   else if (a === 'addpay') await addPayment();
+  else if (a === 'editpay') { S.editPay = S.editPay === act.dataset.pid ? null : act.dataset.pid; paintDrawerTop(); }
   else if (a === 'delpay') {
     if (!sureClick(act)) return;
     const pid = act.dataset.pid; const rest = paidRaw(l.id) - toNum((S.payments.find(p => p.id === pid) || {}).amount);
-    await guard(() => db.deletePayment({ id: pid, leadId: l.id, leadStatus: computeStatusByPaidAmount(l.status, l.price, rest) }), 'Платіж видалено');
+    await guard(() => db.deletePayment({ id: pid, leadId: l.id, leadStatus: isLegacy(l) ? undefined : computeStatusByPaidAmount(l.status, l.price, rest) }), 'Платіж видалено');
   } else if (a === 'savelead') {
     const flags = {}; document.querySelectorAll('#eFlags button').forEach(b => { flags[b.dataset.flag] = b.classList.contains('on'); });
     const date = isValidDateStr($('eDate').value) ? $('eDate').value : l.createdDate;
@@ -332,11 +345,12 @@ function start(user) {
     else if (key === 'settings') S.settings = docs.map(normalizeSetting);
     render();
   };
+  S.unsubLegacy = db.subscribeLegacy({ leads: docs => { S.legacyLeads = docs.map(normalizeLead); render(); }, payments: docs => { S.legacyPayments = docs.map(normalizePayment).map(p => ({ ...p, _old: true })); render(); }, error: (e, n) => console.error('legacy', n, e) });
   S.unsub = db.subscribe({ leads: on('leads'), payments: on('payments'), payouts: on('payouts'), settings: on('settings'), meta: on('meta'), error: (e, n) => { console.error(n, e); toast('Помилка даних: ' + (e.code || e.message), true); } });
 }
 $('lEmail').value = CFG.OWNER_EMAIL || '';
 $('lGo').addEventListener('click', async () => { try { await db.signInWithPassword($('lEmail').value, $('lPass').value); $('lPass').value = ''; } catch (e) { showLogin('Не вдалося увійти: ' + (e.code || e.message)); } });
-$('logout').addEventListener('click', async () => { if (S.unsub) S.unsub(); S.user = null; try { await db.signOutUser(); } catch (e) { console.error(e); } showLogin(''); });
+$('logout').addEventListener('click', async () => { if (S.unsub) S.unsub(); if (S.unsubLegacy) S.unsubLegacy(); S.user = null; try { await db.signOutUser(); } catch (e) { console.error(e); } showLogin(''); });
 
 try { db.init(CFG.FIREBASE); } catch (e) { showLogin('Firebase: ' + e.message); }
 db.onAuthChange(user => {

@@ -74,6 +74,15 @@ export function subscribe(handlers) {
   return () => unsubs.forEach(u => u());
 }
 
+// Стара база (документи без ver:'v2') — лише для пошуку старих клієнтів у новій версії.
+export function subscribeLegacy(handlers) {
+  const unsubs = ['leads', 'payments'].map(name => onSnapshot(collection(fs, name), snap => {
+    const list = snap.docs.map(x => { const data = x.data(); delete data.updatedAt; delete data.createdAt; delete data.importedAt; return { id: x.id, ...data }; }).filter(x => x.ver !== 'v2');
+    handlers[name](list);
+  }, err => handlers.error && handlers.error(err, name)));
+  return () => unsubs.forEach(u => u());
+}
+
 // ---- Ліди ----
 // Номер ліда виділяється в транзакції (лічильник у meta/counters) — дублікати неможливі.
 export async function addLead({ lead, payment, localMaxNumber }) {
