@@ -4,7 +4,7 @@ import {
   PAY_METHODS, NEW_RULES_FROM, CONTRACT, toNum, round2, monthKey, shiftMonth, todayStr, isValidDateStr,
   computeStatusByPaidAmount, normalizeLead, normalizePayment, normalizePayout, normalizeSetting,
   createCalc, baseCommissionPct, USD_DIRECTIONS, DEFAULT_USD_PER_EUR
-} from './calc.js?v=58';
+} from './calc.js?v=59';
 
 const CFG = window.APP_CONFIG || {};
 db.setVersion('new');
@@ -92,7 +92,14 @@ function paint() {
 }
 
 /* ---------- панель клієнта ---------- */
-const FS = { p: { cur: '€', method: 'fop', fee: 0, kind: 'full', contract: false }, n: { cur: '€', method: 'fop', fee: 0, kind: 'none', contract: false } };
+const FS = { p: { cur: '€', method: 'fop', fee: 0, kind: 'full', contract: false, months: null }, n: { cur: '€', method: 'fop', fee: 0, kind: 'none', contract: false, months: null } };
+// розстрочка monobank через Wayforpay: комісія банку за кількістю платежів (3–12) + 2% Wayforpay; для 12 міс. лишив 17% як у твоїх відомостях
+const INSTALL_FEES = { 3: 5.2, 4: 6.4, 5: 8.2, 6: 9.5, 7: 10.6, 8: 11.8, 9: 13.1, 10: 14.3, 11: 15.5, 12: 17 };
+const MONTH_OPTS = { installment: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12], klarna: [3, 4, 6, 9, 12, 18, 24] };
+const DEF_MONTHS = { installment: 12, klarna: 3 };
+const feeFor = (m, mo) => (m === 'installment' ? (INSTALL_FEES[mo] != null ? INSTALL_FEES[mo] : 17) : (PAY_METHODS[m] ? PAY_METHODS[m].fee : 0));
+const mLabel = k => (k === 'installment' ? 'Розстрочка monobank' : k === 'klarna' ? 'Klarna' : (PAY_METHODS[k] ? PAY_METHODS[k].label : 'ФОП'));
+const monthsHTML = st => (MONTH_OPTS[st.method] ? `<label class="f">Кількість платежів (місяців)</label><div class="seg">${MONTH_OPTS[st.method].map(n => `<button data-mo="${n}" class="${st.months === n ? 'on' : ''}">${n}</button>`).join('')}</div>` : '');
 const KINDS = { none: 'Без оплати', booking: 'Бронь', prepay: 'Передоплата', rest: 'Доплата', full: 'Повна оплата' };
 const markOn = (root, attr, val) => root.querySelectorAll('[' + attr + ']').forEach(x => x.classList.toggle('on', x.getAttribute(attr) === String(val)));
 const ctxLead = pre => (pre === 'p' ? getLead(S.openId) : draftLead());
@@ -107,7 +114,7 @@ function payBox(pre, l, o = {}) {
       <button type="button" class="sw ${st.contract ? 'on' : ''}" data-ctr ${st.kind === 'booking' ? 'hidden' : ''}><i></i><span>Через договір<small>цей платіж — частина договору (доплата за договором)</small></span></button>
       <div class="g2"><div><label class="f">Сума</label><input class="in mono" id="${pre}Amt" type="number" min="0" step="0.01" placeholder="0"></div>
         <div><label class="f">Валюта</label><div class="seg">${usd ? '<button data-c="$" class="on">$</button>' : `<button data-c="€" class="${st.cur === '€' ? 'on' : ''}">€</button><button data-c="₴" class="${st.cur === '₴' ? 'on' : ''}">₴</button>`}</div></div></div>
-      <div><label class="f">Як оплатила клієнтка</label><div class="seg">${Object.entries(PAY_METHODS).map(([k, v]) => `<button data-m="${k}" class="${st.method === k ? 'on' : ''}">${esc(v.label)}</button>`).join('')}</div></div>
+      <div><label class="f">Як оплатила клієнтка</label><div class="seg">${Object.entries(PAY_METHODS).map(([k, v]) => `<button data-m="${k}" class="${st.method === k ? 'on' : ''}">${esc(mLabel(k))}</button>`).join('')}</div><div class="mo-box">${monthsHTML(st)}</div></div>
       <div class="${o.date ? 'g2' : ''}"><div><label class="f">Збір, % (з суми віднімається)</label><input class="in mono" id="${pre}Fee" type="number" min="0" max="100" step="0.1" value="${st.fee}"></div>
         ${o.date ? `<div><label class="f">Дата оплати</label><input class="in" id="${pre}Date" type="date" value="${todayStr()}"></div>` : ''}</div>
       <div class="preview" id="${pre}Prev"></div>
@@ -119,13 +126,13 @@ function fillAmount(pre) {
   const rem = Math.max(toNum(l.price) - ctxPaid(pre), 0);
   inp.value = rem > 0 ? String(st.cur === '₴' ? round2(rem * rate() / (isUsd(l) ? usdRate() : 1)) : round2(rem)) : '';
 }
-const kindComment = pre => { const st = FS[pre], v = toNum($(pre + 'Amt').value); return (st.kind !== 'none' ? KINDS[st.kind] : '') + (st.contract && st.kind !== 'booking' ? ' · договір' : '') + (st.cur === '₴' ? ' · ' + nf(v, 0) + ' ₴' : ''); };
+const kindComment = pre => { const st = FS[pre], v = toNum($(pre + 'Amt').value); return (st.kind !== 'none' ? KINDS[st.kind] : '') + (st.contract && st.kind !== 'booking' ? ' · договір' : '') + (MONTH_OPTS[st.method] && st.months ? ' · ' + st.months + ' міс' : '') + (st.cur === '₴' ? ' · ' + nf(v, 0) + ' ₴' : ''); };
 const chipsHTML = (direction, tariff, target) => { const t = tariffs(direction).find(x => x.tariff === tariff); const ps = t ? [t.price1, t.price2, t.price3].filter(v => v > 0) : []; return ps.length > 1 ? `<div class="chips" data-for="${target}">${ps.map(v => `<button type="button" data-price="${v}">${v}</button>`).join('')}</div>` : ''; };
 const markChips = (target, val) => document.querySelectorAll(`.chips[data-for="${target}"] button`).forEach(b => b.classList.toggle('on', toNum(b.dataset.price) === toNum(val)));
 
 function openDrawer(id) {
   const l = getLead(id); if (!l) return;
-  S.openId = id; FS.p = { cur: isUsd(l) ? '$' : '€', method: 'fop', fee: 0, kind: paidRaw(l.id) > 0 ? 'rest' : 'full', contract: l.status === CONTRACT };
+  S.openId = id; FS.p = { cur: isUsd(l) ? '$' : '€', method: 'fop', fee: 0, kind: paidRaw(l.id) > 0 ? 'rest' : 'full', contract: l.status === CONTRACT, months: null };
   const d = $('drawer');
   d.innerHTML = `<button class="x" data-act="close">✕</button>
     <h3>${esc(l.clientName || l.nickname)}</h3><div class="nick">${esc(l.nickname)} · #${l.number} · ${esc(l.direction)} / ${esc(l.tariff)}</div>${isLegacy(l) ? '<div class="hint">Клієнт зі старої бази. Нові оплати рахуються по-новому — в місяць дати платежу. Старі оплати можна виправити (✎). Дані клієнта не змінюються.</div>' : ''}
@@ -151,11 +158,11 @@ function paintDrawerTop() {
     <div class="sec"><h4>Платежі</h4>${leadPays(l.id).map(p => {
       const fee = toNum(p.feePct), meth = PAY_METHODS[p.method], old = !!p._old, editing = S.editPay === p.id;
       return `<div class="pay ${p.cancelled ? 'off' : ''}"><span class="muted mono">${esc(p.date)}</span>
-        <span><b class="mono">${money(l, p.amount)}</b> <span class="tag n">${meth ? esc(meth.label.split(' ')[0]) : 'ФОП'}${fee ? ' −' + fee + '%' : ''}</span>${old ? ' <span class="tag c">стара</span>' : ''}${p.contract ? ' <span class="tag c">договір</span>' : ''}${p.comment ? `<small class="cm">${esc(p.comment)}</small>` : ''}</span>
+        <span><b class="mono">${money(l, p.amount)}</b> <span class="tag n">${meth ? esc(mLabel(p.method).split(' ')[0]) : 'ФОП'}${p.months ? ' ' + p.months + ' міс' : ''}${fee ? ' −' + fee + '%' : ''}</span>${old ? ' <span class="tag c">стара</span>' : ''}${p.contract ? ' <span class="tag c">договір</span>' : ''}${p.comment ? `<small class="cm">${esc(p.comment)}</small>` : ''}</span>
         <span class="mono ${old ? 'muted' : 'ok'}">${uah(payCommissionUAH(l, p.amount, fee))}</span>
         <button class="btn sm" data-act="editpay" data-pid="${esc(p.id)}" title="Змінити спосіб оплати">✎</button>
         ${old ? '<span></span>' : `<button class="btn sm danger" data-act="delpay" data-pid="${esc(p.id)}">✕</button>`}</div>
-        ${editing ? `<div class="pay-edit"><span class="muted">Як вона оплатила:</span><div class="seg">${Object.entries(PAY_METHODS).map(([k, v]) => `<button data-pmeth="${k}" data-pid="${esc(p.id)}" class="${(p.method || 'fop') === k ? 'on' : ''}">${esc(v.label)}</button>`).join('')}</div>${old ? '<small class="muted">Змінюється і в старій версії.</small>' : ''}</div>` : ''}`;
+        ${editing ? `<div class="pay-edit"><span class="muted">Як вона оплатила:</span><div class="seg">${Object.keys(PAY_METHODS).map(k => `<button data-pmeth="${k}" data-pid="${esc(p.id)}" class="${(p.method || 'fop') === k ? 'on' : ''}">${esc(mLabel(k))}</button>`).join('')}</div>${MONTH_OPTS[p.method] ? `<span class="muted">Платежів:</span><div class="seg">${MONTH_OPTS[p.method].map(n => `<button data-pmo="${n}" data-pid="${esc(p.id)}" data-pm="${esc(p.method)}" class="${p.months === n ? 'on' : ''}">${n}</button>`).join('')}</div>` : ''}${old ? '<small class="muted">Змінюється і в старій версії.</small>' : ''}</div>` : ''}`;
     }).join('') || '<div class="muted">Платежів ще немає</div>'}</div>`;
 }
 
@@ -176,7 +183,7 @@ async function addPayment() {
   const raw = formAmountRaw('p'); if (!(raw > 0)) { toast('Вкажи суму', true); return; }
   const date = isValidDateStr($('pDate').value) ? $('pDate').value : todayStr();
   const fee = Math.min(100, Math.max(0, toNum($('pFee').value)));
-  const payment = { id: genId('pay'), leadId: l.id, amount: raw, date, comment: kindComment('p'), method: FS.p.method, feePct: fee, contract: !!FS.p.contract && FS.p.kind !== 'booking', cancelled: false };
+  const payment = { id: genId('pay'), leadId: l.id, amount: raw, date, comment: kindComment('p'), method: FS.p.method, months: MONTH_OPTS[FS.p.method] ? FS.p.months : null, feePct: fee, contract: !!FS.p.contract && FS.p.kind !== 'booking', cancelled: false };
   const status = computeStatusByPaidAmount(payment.contract ? CONTRACT : l.status, l.price, paidRaw(l.id) + raw);
   if (await guard(() => db.savePayment({ payment, isNew: true, leadId: l.id, leadStatus: isLegacy(l) ? undefined : status }), 'Платіж додано')) { FS.p.kind = 'rest'; $('pWrap').innerHTML = payBox('p', l, { date: true }); updatePreview('p'); }
 }
@@ -186,7 +193,7 @@ document.addEventListener('click', async e => {
   const row = t.closest('.row'); if (row && !$('drawer').contains(t)) { openDrawer(row.dataset.id); return; }
   const act = t.closest('[data-act]'); const l = getLead(S.openId);
   if (t.id === 'shade') { closeDrawer(); closeModal(); return; }
-  const bx = t.closest('.paybox'), pb = bx && t.closest('button[data-k],button[data-c],button[data-m],button[data-ctr]');
+  const bx = t.closest('.paybox'), pb = bx && t.closest('button[data-k],button[data-c],button[data-m],button[data-mo],button[data-ctr]');
   if (pb) {
     const pre = bx.dataset.pre, st = FS[pre];
     if (pb.hasAttribute('data-ctr')) { st.contract = !st.contract; pb.classList.toggle('on', st.contract); return; }
@@ -195,12 +202,13 @@ document.addEventListener('click', async e => {
       const cb = bx.querySelector('[data-ctr]'); if (cb) { cb.hidden = st.kind === 'booking'; if (st.kind === 'booking') { st.contract = false; cb.classList.remove('on'); } }
     }
     else if (pb.dataset.c) { st.cur = pb.dataset.c; markOn(bx, 'data-c', st.cur); fillAmount(pre); }
-    else { st.method = pb.dataset.m; st.fee = PAY_METHODS[st.method].fee; $(pre + 'Fee').value = st.fee; markOn(bx, 'data-m', st.method); }
+    else if (pb.dataset.mo) { st.months = +pb.dataset.mo; st.fee = feeFor(st.method, st.months); $(pre + 'Fee').value = st.fee; markOn(bx, 'data-mo', st.months); }
+    else { st.method = pb.dataset.m; st.months = DEF_MONTHS[st.method] || null; st.fee = feeFor(st.method, st.months); $(pre + 'Fee').value = st.fee; markOn(bx, 'data-m', st.method); bx.querySelector('.mo-box').innerHTML = monthsHTML(st); }
     updatePreview(pre); return;
   }
-  const pm = t.closest('[data-pmeth]');
-  if (pm) { const pid = pm.dataset.pid, k = pm.dataset.pmeth, lead = getLead(S.openId); S.editPay = null;
-    await guard(() => db.savePayment({ payment: { id: pid, method: k, feePct: PAY_METHODS[k].fee }, isNew: false, leadId: lead.id }), 'Спосіб оплати змінено'); return; }
+  const pm = t.closest('[data-pmeth],[data-pmo]');
+  if (pm) { const pid = pm.dataset.pid, lead = getLead(S.openId); const k = pm.dataset.pmeth || pm.dataset.pm, mo = pm.dataset.pmo ? +pm.dataset.pmo : (DEF_MONTHS[k] || null);
+    await guard(() => db.savePayment({ payment: { id: pid, method: k, months: MONTH_OPTS[k] ? mo : null, feePct: feeFor(k, mo) }, isNew: false, leadId: lead.id }), 'Спосіб оплати змінено'); return; }
   const ch = t.closest('.chips [data-price]');
   if (ch) { const tg = ch.closest('.chips').dataset.for; $(tg).value = ch.dataset.price; markChips(tg, ch.dataset.price); if (tg === 'nPrice') { fillAmount('n'); updatePreview('n'); } return; }
   if (t.closest('#eFlags [data-flag]')) { t.closest('[data-flag]').classList.toggle('on'); return; }
@@ -305,7 +313,7 @@ async function saveNewLead() {
   let payment = null; const st = FS.n;
   if (st.kind !== 'none') {
     const raw = formAmountRaw('n'); if (!(raw > 0)) { toast('Вкажи суму оплати або обери «Без оплати»', true); return; }
-    payment = { id: genId('pay'), leadId: lead.id, amount: raw, date: lead.createdDate, comment: kindComment('n'), method: st.method, feePct: Math.min(100, Math.max(0, toNum($('nFee').value))), contract: lead.status === CONTRACT, cancelled: false };
+    payment = { id: genId('pay'), leadId: lead.id, amount: raw, date: lead.createdDate, comment: kindComment('n'), method: st.method, months: MONTH_OPTS[st.method] ? st.months : null, feePct: Math.min(100, Math.max(0, toNum($('nFee').value))), contract: lead.status === CONTRACT, cancelled: false };
     lead.status = computeStatusByPaidAmount(lead.status, price, raw);
   }
   const maxN = Math.max(0, ...S.leads.map(l => toNum(l.number)), toNum(S.meta.counters && S.meta.counters.lastLeadNumber));

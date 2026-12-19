@@ -12,7 +12,7 @@ export const TAX_RATE = 0.05;
 // З грудня 2026 договори вносяться вручну (платежами): авто-поділ 50/50 діє лише для лідів до цього місяця.
 export const MANUAL_CONTRACTS_FROM = '2026-12';
 // Способи оплати клієнта: збір береться з суми платежу, комісія менеджера рахується від суми після збору.
-export const PAY_METHODS = { fop: { label: 'ФОП (без збору)', fee: 0 }, wfp: { label: 'Wayforpay (2%)', fee: 2 }, installment: { label: 'Розстрочка (17%)', fee: 17 } };
+export const PAY_METHODS = { fop: { label: 'ФОП (без збору)', fee: 0 }, wfp: { label: 'Wayforpay (2%)', fee: 2 }, installment: { label: 'Розстрочка (17%)', fee: 17 }, klarna: { label: 'Klarna', fee: 4 } };
 // Агенція веде розрахунки з клієнтами в доларах: суми ліда й платежів зберігаються в $ (lead.currency === 'USD'),
 // а всі підсумки CRM рахуються в € за курсом (скільки $ за 1 €).
 export const USD_DIRECTIONS = ['Агенція'];
