@@ -224,6 +224,7 @@ document.addEventListener('click', async e => {
     if (await guard(() => db.deleteLead(l.id), 'Клієнта видалено')) closeDrawer();
   } else if (a === 'closemodal') closeModal();
   else if (a === 'savenew') await saveNewLead();
+  else if (a === 'saveprices') await savePrices();
   else if (a === 'savepayout') await savePayout();
   else if (a === 'delpayout') { if (sureClick(act)) await guard(() => db.deletePayout(act.dataset.pid), 'Видалено'); }
   else if (a === 'saverate') { const v = toNum($('rIn').value); if (v > 0 && await guard(() => db.saveRate(v), 'Курс збережено')) closeModal(); }
@@ -325,6 +326,27 @@ async function savePayout() {
   const R = rate(), date = isValidDateStr($('oDate').value) ? $('oDate').value : todayStr();
   const payout = { id: genId('out'), date, amount: Math.round(amountUAH / R * 1e6) / 1e6, amountUAH, rate: R, comment: $('oCom').value.trim(), bonus: 0, extraPercent: 0, extraAmount: 0 };
   if (await guard(() => db.savePayout({ payout, isNew: true }), 'Записано')) payoutModal();
+}
+/* ---------- тарифи та ціни ---------- */
+$('pricesBtn').addEventListener('click', () => {
+  const ds = dirs();
+  openModal(`<h3>Тарифи та ціни</h3><div class="muted">Ціни, що підставляються в нового клієнта. Старих клієнтів не чіпають.</div>
+    <div class="pr-scroll">${ds.map(d => `<div class="pr-dir"><h4>${esc(d)}${USD_DIRECTIONS.includes(d) ? '' : ''}</h4>
+      <div class="pr-head"><span></span><span>Повна</span><span>Завдаток</span><span>Розстрочка / зараз</span></div>
+      ${tariffs(d).map(t => `<div class="pr-row" data-dir="${esc(d)}" data-tar="${esc(t.tariff)}"><b>${esc(t.tariff)}</b>
+        <input class="in mono" type="number" min="0" step="1" data-k="price1" value="${t.price1 || ''}"><input class="in mono" type="number" min="0" step="1" data-k="price2" value="${t.price2 || ''}"><input class="in mono" type="number" min="0" step="1" data-k="price3" value="${t.price3 || ''}"></div>`).join('')}</div>`).join('')}</div>
+    <div class="g2"><button class="btn" data-act="closemodal">Скасувати</button><button class="btn pri" data-act="saveprices">Зберегти ціни</button></div>`, true);
+});
+async function savePrices() {
+  const changes = [];
+  document.querySelectorAll('#modal .pr-row').forEach(row => {
+    const t = S.settings.find(x => x.direction === row.dataset.dir && x.tariff === row.dataset.tar); if (!t) return;
+    const v = k => toNum(row.querySelector(`[data-k="${k}"]`).value);
+    const n = { price1: v('price1'), price2: v('price2'), price3: v('price3') };
+    if (n.price1 !== t.price1 || n.price2 !== t.price2 || n.price3 !== t.price3) changes.push({ direction: t.direction, tariff: t.tariff, percent: t.percent, order: t.order, ...n });
+  });
+  if (!changes.length) { toast('Нічого не змінено'); closeModal(); return; }
+  if (await guard(async () => { for (const c of changes) await db.saveSetting(c); }, 'Ціни збережено: ' + changes.length)) closeModal();
 }
 $('rateBtn').addEventListener('click', () => openModal(`<h3>Курс ₴ за 1 €</h3><input class="in mono" id="rIn" type="number" step="0.001" value="${rate()}"><div class="muted">Спільний для старої та нової версії. Використовується для переведення € → ₴.</div><div class="g2"><button class="btn" data-act="closemodal">Скасувати</button><button class="btn pri" data-act="saverate">Зберегти</button></div>`));
 
