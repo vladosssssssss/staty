@@ -171,3 +171,5 @@ label.f { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5
 .pr-head, .pr-row { display: grid; grid-template-columns: 1.3fr 1fr 1fr 1fr; gap: 8px; align-items: center; }
 .pr-head { color: var(--dim); font-size: 11.5px; margin-bottom: 4px; }
 .pr-row { margin-bottom: 6px; } .pr-row b { font-weight: 500; }
+
+.tile .sub2 { font-size: 11px; opacity: .75; margin-top: 4px; }

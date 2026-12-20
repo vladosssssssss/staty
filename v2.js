@@ -67,6 +67,8 @@ function paint() {
   const left = earnEUR * R - gotUAH;
   $('tEarn').textContent = uah(earnEUR * R);
   $('tEarnSub').textContent = nf(earnEUR, 2) + ' € · платежі цього місяця';
+  const paidEUR = allLeads().reduce((s, l) => { const v = c.actualPaidInMonth(l, m); return s + (isUsd(l) ? c.usdToEur(v) : v); }, 0);
+  $('tPaidSub').textContent = 'клієнти сплатили: ' + nf(paidEUR, 2) + ' € (≈ ' + nf(paidEUR * R) + ' ₴)';
   $('tPot').textContent = uah(potEUR * R);
   $('tGot').textContent = uah(gotUAH);
   $('tGotSub').textContent = (left >= 0 ? 'ще не отримано: ' : 'отримано більше на ') + uah(Math.abs(left)) + ' (лише цей місяць)';
