@@ -70,6 +70,8 @@ function paint() {
   const paidEUR = allLeads().reduce((s, l) => { const v = c.actualPaidInMonth(l, m); return s + (isUsd(l) ? c.usdToEur(v) : v); }, 0);
   $('tPaidSub').textContent = 'клієнти сплатили: ' + nf(paidEUR, 2) + ' € (≈ ' + nf(paidEUR * R) + ' ₴)';
   $('tPot').textContent = uah(potEUR * R);
+  const oweEUR = rows.thisMonth.reduce((s, l) => { const v = c.leadClientPotential(l); return s + (isUsd(l) ? c.usdToEur(v) : v); }, 0);
+  $('tOweSub').textContent = 'клієнти ще винні: ' + nf(oweEUR, 2) + ' € (≈ ' + nf(oweEUR * R) + ' ₴)';
   $('tGot').textContent = uah(gotUAH);
   $('tGotSub').textContent = (left >= 0 ? 'ще не отримано: ' : 'отримано більше на ') + uah(Math.abs(left)) + ' (лише цей місяць)';
   $('tGotSub').classList.toggle('bad', left < -0.5);
